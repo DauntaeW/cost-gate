@@ -1,0 +1,49 @@
+﻿# Terraform
+**/.terraform/*
+*.tfstate
+*.tfstate.*
+*.tfplan
+*.plan
+*.tfplan.json
+crash.log
+crash.*.log
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+
+# Terraform variable files (may contain sensitive values)
+*.tfvars
+*.tfvars.json
+!*.tfvars.example
+
+# Infracost
+.infracost/
+infracost-*.json
+
+# Secrets and environment files
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+credentials
+credentials.*
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+
+# Generated artifacts
+artifacts/*
+!artifacts/.gitkeep
+
+# Operating system / editor
+.DS_Store
+Thumbs.db
+.vscode/
