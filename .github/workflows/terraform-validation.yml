@@ -28,7 +28,6 @@ jobs:
     env:
       TF_IN_AUTOMATION: "true"
       TF_INPUT: "false"
-      TF_PLUGIN_CACHE_DIR: ${{ runner.temp }}/terraform-plugin-cache
 
     steps:
       - name: Checkout repository
@@ -41,7 +40,7 @@ jobs:
           terraform_wrapper: false
 
       - name: Create provider plugin cache
-        run: mkdir -p "$TF_PLUGIN_CACHE_DIR"
+        run: mkdir -p "$RUNNER_TEMP/terraform-plugin-cache"
 
       - name: Cache Terraform providers
         uses: actions/cache@v4
@@ -56,6 +55,8 @@ jobs:
 
       - name: Initialize and validate Terraform fixtures
         shell: bash
+        env:
+          TF_PLUGIN_CACHE_DIR: ${{ runner.temp }}/terraform-plugin-cache
         run: |
           set -euo pipefail
 
