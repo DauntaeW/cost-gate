@@ -1,0 +1,95 @@
+
+name: Terraform Fixture Validation
+
+on:
+  push:
+    branches:
+      - main
+
+  pull_request:
+    branches:
+      - main
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: terraform-validation-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  terraform-validation:
+    name: Terraform Format, Init and Validate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+
+    env:
+      TF_IN_AUTOMATION: "true"
+      TF_INPUT: "false"
+      TF_PLUGIN_CACHE_DIR: ${{ runner.temp }}/terraform-plugin-cache
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.15.8"
+          terraform_wrapper: false
+
+      - name: Create provider plugin cache
+        run: mkdir -p "$TF_PLUGIN_CACHE_DIR"
+
+      - name: Cache Terraform providers
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/terraform-plugin-cache
+          key: ${{ runner.os }}-terraform-${{ hashFiles('tests/fixtures/terraform/**/.terraform.lock.hcl') }}
+          restore-keys: |
+            ${{ runner.os }}-terraform-
+
+      - name: Check Terraform formatting
+        run: terraform fmt -check -recursive tests/fixtures/terraform
+
+      - name: Initialize and validate Terraform fixtures
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          fixtures=(
+            "pass"
+            "budget-exceeded"
+            "resource-cap-exceeded"
+            "missing-tags"
+            "usage-based"
+          )
+
+          for fixture in "${fixtures[@]}"; do
+            fixture_path="tests/fixtures/terraform/${fixture}"
+
+            echo "::group::Initializing ${fixture}"
+
+            terraform -chdir="${fixture_path}" init \
+              -backend=false \
+              -input=false
+
+            echo "::endgroup::"
+
+            echo "::group::Validating ${fixture}"
+
+            terraform -chdir="${fixture_path}" validate
+
+            echo "::endgroup::"
+          done
+
+      - name: Upload generated Terraform lock files
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: terraform-provider-lock-files
+          path: tests/fixtures/terraform/**/.terraform.lock.hcl
+          if-no-files-found: warn
+          retention-days: 7

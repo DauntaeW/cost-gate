@@ -1,0 +1,38 @@
+﻿{
+  "policy_version": "1.0.0",
+  "currency": "USD",
+  "cost_period": "monthly",
+  "environments": {
+    "dev": {
+      "monthly_budget_usd": 100,
+      "default_resource_monthly_cap_usd": 50,
+      "resource_type_caps_usd": {}
+    },
+    "staging": {
+      "monthly_budget_usd": 300,
+      "default_resource_monthly_cap_usd": 100,
+      "resource_type_caps_usd": {}
+    },
+    "prod": {
+      "monthly_budget_usd": 1000,
+      "default_resource_monthly_cap_usd": 250,
+      "resource_type_caps_usd": {}
+    }
+  },
+  "attribution": {
+    "required_tags": [
+      "Environment",
+      "Owner",
+      "Project"
+    ],
+    "environment_tag_values": [
+      "dev",
+      "staging",
+      "prod"
+    ]
+  },
+  "estimation": {
+    "usage_assumptions_documentation_required": true,
+    "uncertainty_disclosure_required": true
+  }
+}

@@ -1,0 +1,129 @@
+﻿{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.com/schemas/cost-policy.schema.json",
+  "title": "Cost Gate Policy",
+  "description": "Validation contract for Cost Gate policy configuration.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "policy_version",
+    "currency",
+    "cost_period",
+    "environments",
+    "attribution",
+    "estimation"
+  ],
+  "properties": {
+    "policy_version": {
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
+    },
+    "currency": {
+      "type": "string",
+      "const": "USD"
+    },
+    "cost_period": {
+      "type": "string",
+      "const": "monthly"
+    },
+    "environments": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "dev",
+        "staging",
+        "prod"
+      ],
+      "properties": {
+        "dev": {
+          "$ref": "#/$defs/environment"
+        },
+        "staging": {
+          "$ref": "#/$defs/environment"
+        },
+        "prod": {
+          "$ref": "#/$defs/environment"
+        }
+      }
+    },
+    "attribution": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "required_tags",
+        "environment_tag_values"
+      ],
+      "properties": {
+        "required_tags": {
+          "type": "array",
+          "uniqueItems": true,
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "environment_tag_values": {
+          "type": "array",
+          "uniqueItems": true,
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "enum": [
+              "dev",
+              "staging",
+              "prod"
+            ]
+          }
+        }
+      }
+    },
+    "estimation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "usage_assumptions_documentation_required",
+        "uncertainty_disclosure_required"
+      ],
+      "properties": {
+        "usage_assumptions_documentation_required": {
+          "type": "boolean"
+        },
+        "uncertainty_disclosure_required": {
+          "type": "boolean"
+        }
+      }
+    }
+  },
+  "$defs": {
+    "environment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "monthly_budget_usd",
+        "default_resource_monthly_cap_usd",
+        "resource_type_caps_usd"
+      ],
+      "properties": {
+        "monthly_budget_usd": {
+          "type": "number",
+          "minimum": 0
+        },
+        "default_resource_monthly_cap_usd": {
+          "type": "number",
+          "minimum": 0
+        },
+        "resource_type_caps_usd": {
+          "type": "object",
+          "propertyNames": {
+            "pattern": "^aws_[a-z0-9_]+$"
+          },
+          "additionalProperties": {
+            "type": "number",
+            "minimum": 0
+          }
+        }
+      }
+    }
+  }
+}
