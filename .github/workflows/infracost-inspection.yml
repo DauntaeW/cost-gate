@@ -150,6 +150,75 @@ jobs:
 
           echo "::endgroup::"
 
+      - name: Validate Infracost output contract
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          python3 -m venv "$RUNNER_TEMP/schema-venv"
+
+          "$RUNNER_TEMP/schema-venv/bin/python" -m pip install \
+            --disable-pip-version-check \
+            "jsonschema==4.24.0"
+
+          "$RUNNER_TEMP/schema-venv/bin/python" - <<'PY'
+          import json
+          import sys
+          from pathlib import Path
+          from jsonschema import Draft202012Validator
+
+          schema_path = Path("schemas/infracost-output.schema.json")
+          artifact_dir = Path("artifacts/infracost")
+
+          schema = json.loads(schema_path.read_text(encoding="utf-8"))
+          Draft202012Validator.check_schema(schema)
+
+          validator = Draft202012Validator(schema)
+
+          expected = {
+              "budget-exceeded.json",
+              "pass.json",
+              "missing-tags.json",
+              "resource-cap-exceeded.json",
+              "usage-based-hcl.json",
+              "usage-based-plan-json.json",
+              "usage-based.json",
+          }
+
+          files = sorted(artifact_dir.glob("*.json"))
+          actual = {file.name for file in files}
+
+          missing = expected - actual
+
+          if missing:
+              print(f"ERROR: Missing artifacts: {sorted(missing)}")
+              sys.exit(1)
+
+          failed = False
+
+          for file in files:
+              document = json.loads(file.read_text(encoding="utf-8"))
+              errors = sorted(
+                  validator.iter_errors(document),
+                  key=lambda error: list(error.absolute_path)
+              )
+
+              if errors:
+                  failed = True
+                  print(f"FAIL: {file.name}")
+
+                  for error in errors:
+                      location = ".".join(map(str, error.absolute_path))
+                      print(f"  {location}: {error.message}")
+              else:
+                  print(f"PASS: {file.name}")
+
+          if failed:
+              sys.exit(1)
+
+          print(f"Successfully validated {len(files)} Infracost artifacts.")
+          PY
+
       - name: Upload Infracost estimates
         if: always()
         uses: actions/upload-artifact@v4
