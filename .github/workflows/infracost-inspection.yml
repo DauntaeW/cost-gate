@@ -13,9 +13,9 @@ concurrency:
 
 jobs:
   cost-inspection:
-    name: Generate Terraform Cost Estimate
+    name: Generate Cost Estimates
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30
 
     env:
       TF_IN_AUTOMATION: "true"
@@ -34,22 +34,8 @@ jobs:
           terraform_version: "1.15.8"
           terraform_wrapper: false
 
-      - name: Initialize pass fixture
-        working-directory: tests/fixtures/terraform/pass
-        run: terraform init -backend=false -input=false
-
-      - name: Generate Terraform plan
-        working-directory: tests/fixtures/terraform/pass
-        run: |
-          terraform plan \
-            -refresh=false \
-            -input=false \
-            -lock=false \
-            -out=tfplan.binary
-
-      - name: Export Terraform plan JSON
-        working-directory: tests/fixtures/terraform/pass
-        run: terraform show -json tfplan.binary > tfplan.json
+      - name: Create Terraform plugin cache
+        run: mkdir -p "$RUNNER_TEMP/terraform-plugin-cache"
 
       - name: Install Infracost CLI
         run: |
@@ -58,20 +44,59 @@ jobs:
 
           infracost --version
 
-      - name: Generate Infracost JSON estimate
-        working-directory: tests/fixtures/terraform/pass
+      - name: Generate estimates for all fixtures
+        shell: bash
         env:
+          TF_PLUGIN_CACHE_DIR: ${{ runner.temp }}/terraform-plugin-cache
           INFRACOST_CLI_AUTHENTICATION_TOKEN: ${{ secrets.INFRACOST_CLI_AUTHENTICATION_TOKEN }}
         run: |
-          infracost scan tfplan.json --json > infracost.json
+          set -euo pipefail
 
-      - name: Upload cost estimation artifacts
+          fixtures=(
+            "pass"
+            "budget-exceeded"
+            "resource-cap-exceeded"
+            "missing-tags"
+            "usage-based"
+          )
+
+          mkdir -p artifacts/infracost
+
+          for fixture in "${fixtures[@]}"; do
+            fixture_path="tests/fixtures/terraform/${fixture}"
+
+            echo "::group::Generating estimate: ${fixture}"
+
+            terraform -chdir="${fixture_path}" init \
+              -backend=false \
+              -input=false \
+              -lockfile=readonly
+
+            terraform -chdir="${fixture_path}" plan \
+              -refresh=false \
+              -input=false \
+              -lock=false \
+              -out="${RUNNER_TEMP}/${fixture}.tfplan"
+
+            terraform -chdir="${fixture_path}" show \
+              -json "${RUNNER_TEMP}/${fixture}.tfplan" \
+              > "${RUNNER_TEMP}/${fixture}.tfplan.json"
+
+            infracost scan \
+              "${RUNNER_TEMP}/${fixture}.tfplan.json" \
+              --json \
+              > "artifacts/infracost/${fixture}.json"
+
+            echo "Generated: artifacts/infracost/${fixture}.json"
+
+            echo "::endgroup::"
+          done
+
+      - name: Upload Infracost estimates
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: infracost-inspection-${{ github.run_id }}
-          path: |
-            tests/fixtures/terraform/pass/tfplan.json
-            tests/fixtures/terraform/pass/infracost.json
+          name: infracost-fixture-estimates-${{ github.run_id }}
+          path: artifacts/infracost/*.json
           if-no-files-found: warn
           retention-days: 7
