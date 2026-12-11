@@ -1,0 +1,12 @@
+
+version: 0.1
+
+# Usage assumptions for the S3 cost scenario.
+# These are synthetic monthly estimates, not production telemetry.
+
+resource_usage:
+  module.scenario.aws_s3_bucket.this[0]:
+    standard:
+      storage_gb: 50
+      monthly_tier_1_requests: 10000
+      monthly_tier_2_requests: 100000
