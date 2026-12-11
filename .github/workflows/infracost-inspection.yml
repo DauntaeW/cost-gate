@@ -109,6 +109,13 @@ jobs:
 
           echo "::endgroup::"
 
+      - name: Inspect Infracost plan usage options
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          infracost scan --help
+
       - name: Upload Infracost estimates
         if: always()
         uses: actions/upload-artifact@v4
