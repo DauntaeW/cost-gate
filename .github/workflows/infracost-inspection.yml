@@ -109,12 +109,46 @@ jobs:
 
           echo "::endgroup::"
 
-      - name: Inspect Infracost plan usage options
+      
+      - name: Verify usage assumptions with Terraform plan JSON
         shell: bash
+        env:
+          INFRACOST_CLI_AUTHENTICATION_TOKEN: ${{ secrets.INFRACOST_CLI_AUTHENTICATION_TOKEN }}
         run: |
           set -euo pipefail
 
-          infracost scan --help
+          scan_context="artifacts/plan-scan/usage-based"
+
+          mkdir -p "${scan_context}"
+
+          cp "${RUNNER_TEMP}/usage-based.tfplan.json" \
+            "${scan_context}/usage-based.tfplan.json"
+
+          cp infracost-usage.yml "${scan_context}/infracost-usage.yml"
+
+          cat > "${scan_context}/infracost.yml" <<'EOF'
+          version: "0.3"
+
+          usage_file: infracost-usage.yml
+
+          projects:
+            - path: usage-based.tfplan.json
+              name: usage-based-plan-json
+          EOF
+
+          echo "::group::Scanning Terraform plan JSON with usage assumptions"
+
+          (
+            cd "${scan_context}"
+
+            infracost scan usage-based.tfplan.json \
+              --json \
+              > ../../infracost/usage-based-plan-json.json
+          )
+
+          echo "Generated plan JSON estimate with usage assumptions."
+
+          echo "::endgroup::"
 
       - name: Upload Infracost estimates
         if: always()
