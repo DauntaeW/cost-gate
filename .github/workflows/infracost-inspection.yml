@@ -1,0 +1,77 @@
+
+name: Infracost Inspection
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: infracost-inspection
+  cancel-in-progress: false
+
+jobs:
+  cost-inspection:
+    name: Generate Terraform Cost Estimate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+
+    env:
+      TF_IN_AUTOMATION: "true"
+      TF_INPUT: "false"
+      AWS_ACCESS_KEY_ID: "mock_access_key"
+      AWS_SECRET_ACCESS_KEY: "mock_secret_key"
+      AWS_EC2_METADATA_DISABLED: "true"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.15.8"
+          terraform_wrapper: false
+
+      - name: Initialize pass fixture
+        working-directory: tests/fixtures/terraform/pass
+        run: terraform init -backend=false -input=false
+
+      - name: Generate Terraform plan
+        working-directory: tests/fixtures/terraform/pass
+        run: |
+          terraform plan \
+            -refresh=false \
+            -input=false \
+            -lock=false \
+            -out=tfplan.binary
+
+      - name: Export Terraform plan JSON
+        working-directory: tests/fixtures/terraform/pass
+        run: terraform show -json tfplan.binary > tfplan.json
+
+      - name: Install Infracost CLI
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/infracost/cli/main/scripts/install.sh \
+            | INFRACOST_VERSION=v2.23.0 sh
+
+          infracost --version
+
+      - name: Generate Infracost JSON estimate
+        working-directory: tests/fixtures/terraform/pass
+        env:
+          INFRACOST_CLI_AUTHENTICATION_TOKEN: ${{ secrets.INFRACOST_CLI_AUTHENTICATION_TOKEN }}
+        run: |
+          infracost scan tfplan.json --json > infracost.json
+
+      - name: Upload cost estimation artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: infracost-inspection-${{ github.run_id }}
+          path: |
+            tests/fixtures/terraform/pass/tfplan.json
+            tests/fixtures/terraform/pass/infracost.json
+          if-no-files-found: warn
+          retention-days: 7
