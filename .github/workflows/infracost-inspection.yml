@@ -92,6 +92,24 @@ jobs:
             echo "::endgroup::"
           done
 
+      - name: Verify usage assumptions through HCL scan
+        shell: bash
+        env:
+          INFRACOST_CLI_AUTHENTICATION_TOKEN: ${{ secrets.INFRACOST_CLI_AUTHENTICATION_TOKEN }}
+        run: |
+          set -euo pipefail
+
+          echo "::group::Scanning usage-based Terraform fixture"
+
+          infracost scan \
+            tests/fixtures/terraform/usage-based \
+            --json \
+            > artifacts/infracost/usage-based-hcl.json
+
+          echo "Generated HCL-based usage estimate."
+
+          echo "::endgroup::"
+
       - name: Upload Infracost estimates
         if: always()
         uses: actions/upload-artifact@v4
