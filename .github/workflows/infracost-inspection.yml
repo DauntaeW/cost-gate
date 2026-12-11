@@ -101,8 +101,7 @@ jobs:
 
           echo "::group::Scanning usage-based Terraform fixture"
 
-          infracost scan \
-            tests/fixtures/terraform/usage-based \
+          infracost scan . \
             --json \
             > artifacts/infracost/usage-based-hcl.json
 

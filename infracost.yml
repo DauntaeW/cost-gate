@@ -1,4 +1,7 @@
-
 version: "0.3"
 
 usage_file: infracost-usage.yml
+
+projects:
+  - path: tests/fixtures/terraform/usage-based
+    name: usage-based-hcl
