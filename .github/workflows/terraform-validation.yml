@@ -92,5 +92,6 @@ jobs:
         with:
           name: terraform-provider-lock-files
           path: tests/fixtures/terraform/**/.terraform.lock.hcl
-          if-no-files-found: warn
+          include-hidden-files: true
+          if-no-files-found: error
           retention-days: 7
