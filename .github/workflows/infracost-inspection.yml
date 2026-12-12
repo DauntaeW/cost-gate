@@ -219,11 +219,129 @@ jobs:
           print(f"Successfully validated {len(files)} Infracost artifacts.")
           PY
 
+
+      - name: Normalize and compare Infracost reports
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          mkdir -p artifacts/normalized artifacts/comparisons
+
+          echo "::group::Normalize all Infracost reports"
+
+          for file in artifacts/infracost/*.json; do
+            filename="$(basename "$file")"
+
+            python3 scripts/infracost_report.py normalize "$file" \
+              --output "artifacts/normalized/${filename}"
+
+            echo "PASS: Normalized ${filename}"
+          done
+
+          echo "::endgroup::"
+
+          echo "::group::Compare usage assumptions"
+
+          python3 scripts/infracost_report.py compare \
+            artifacts/normalized/usage-based.json \
+            artifacts/normalized/usage-based-plan-json.json \
+            --output artifacts/comparisons/usage-assumptions-delta.json
+
+          python3 scripts/infracost_report.py compare \
+            artifacts/normalized/usage-based-hcl.json \
+            artifacts/normalized/usage-based-plan-json.json \
+            --output artifacts/comparisons/usage-estimate-reconciliation.json
+
+          echo "::endgroup::"
+
+      - name: Verify normalized cost reports
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          python3 - <<'PY'
+          import json
+          from decimal import Decimal
+          from pathlib import Path
+
+          normalized = Path("artifacts/normalized")
+          comparisons = Path("artifacts/comparisons")
+
+          expected = {
+              "budget-exceeded.json",
+              "pass.json",
+              "missing-tags.json",
+              "resource-cap-exceeded.json",
+              "usage-based-hcl.json",
+              "usage-based-plan-json.json",
+              "usage-based.json",
+          }
+
+          actual = {path.name for path in normalized.glob("*.json")}
+
+          if actual != expected:
+              raise SystemExit(
+                  f"Normalized artifact mismatch. "
+                  f"Missing: {expected - actual}; "
+                  f"Unexpected: {actual - expected}"
+              )
+
+          for filename in sorted(expected):
+              report = json.loads(
+                  (normalized / filename).read_text(encoding="utf-8")
+              )
+
+              if report["summary"]["reconciled"] is not True:
+                  raise SystemExit(f"Reconciliation failed: {filename}")
+
+              print(
+                  f"PASS: {filename} "
+                  f"${report['summary']['total_monthly_cost_usd']}"
+              )
+
+          usage_delta = json.loads(
+              (comparisons / "usage-assumptions-delta.json").read_text(
+                  encoding="utf-8"
+              )
+          )
+
+          hcl_comparison = json.loads(
+              (comparisons / "usage-estimate-reconciliation.json").read_text(
+                  encoding="utf-8"
+              )
+          )
+
+          delta = Decimal(
+              usage_delta["summary"]["monthly_delta_usd"]
+          )
+
+          hcl_delta = Decimal(
+              hcl_comparison["summary"]["monthly_delta_usd"]
+          )
+
+          if delta != Decimal("1.24"):
+              raise SystemExit(
+                  f"Unexpected usage assumption delta: {delta}"
+              )
+
+          if hcl_delta != Decimal("0"):
+              raise SystemExit(
+                  f"HCL and plan JSON estimates differ: {hcl_delta}"
+              )
+
+          print("PASS: Usage assumptions add exactly $1.24/month.")
+          print("PASS: HCL and plan JSON estimates reconcile.")
+          PY
+
+
       - name: Upload Infracost estimates
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: infracost-fixture-estimates-${{ github.run_id }}
-          path: artifacts/infracost/*.json
+          path: |
+            artifacts/infracost/*.json
+            artifacts/normalized/*.json
+            artifacts/comparisons/*.json
           if-no-files-found: warn
           retention-days: 7
