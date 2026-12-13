@@ -1,0 +1,433 @@
+
+#!/usr/bin/env python3
+"""Evaluate normalized Infracost reports against Cost Gate policies."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import sys
+from decimal import Decimal, InvalidOperation
+from pathlib import Path
+from typing import Any
+
+
+class PolicyError(Exception):
+    """Raised when policy evaluation cannot be trusted."""
+
+
+def parse_cost(value: Any, field: str) -> Decimal:
+    if isinstance(value, bool) or not isinstance(
+        value, (str, int, float, Decimal)
+    ):
+        raise PolicyError(f"{field}: expected a numeric value")
+
+    try:
+        result = Decimal(str(value))
+    except InvalidOperation as exc:
+        raise PolicyError(f"{field}: invalid numeric value") from exc
+
+    if not result.is_finite() or result < 0:
+        raise PolicyError(f"{field}: value must be finite and non-negative")
+
+    return result
+
+
+def require_object(value: Any, field: str) -> dict:
+    if not isinstance(value, dict):
+        raise PolicyError(f"{field}: expected an object")
+    return value
+
+
+def require_string(value: Any, field: str) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise PolicyError(f"{field}: expected a non-empty string")
+    return value
+
+
+def load_json(path: Path) -> dict:
+    try:
+        with path.open("r", encoding="utf-8") as file:
+            return require_object(
+                json.load(file, parse_float=Decimal),
+                str(path),
+            )
+    except FileNotFoundError as exc:
+        raise PolicyError(f"File not found: {path}") from exc
+    except json.JSONDecodeError as exc:
+        raise PolicyError(
+            f"Invalid JSON in {path}, line {exc.lineno}"
+        ) from exc
+
+
+def validate_policy(policy: dict) -> None:
+    policy = require_object(policy, "policy")
+
+    version = require_string(
+        policy.get("policy_version"),
+        "policy.policy_version",
+    )
+
+    if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version):
+        raise PolicyError("Invalid policy_version; expected semantic version")
+
+    if policy.get("currency") != "USD":
+        raise PolicyError("Policy currency must be USD")
+
+    if policy.get("cost_period") != "monthly":
+        raise PolicyError("Policy cost_period must be monthly")
+
+    environments = require_object(
+        policy.get("environments"),
+        "policy.environments",
+    )
+
+    expected_environments = {"dev", "staging", "prod"}
+
+    if set(environments) != expected_environments:
+        raise PolicyError(
+            "Policy must define exactly dev, staging, and prod environments"
+        )
+
+    for environment, config in environments.items():
+        config = require_object(
+            config,
+            f"policy.environments.{environment}",
+        )
+
+        parse_cost(
+            config.get("monthly_budget_usd"),
+            f"{environment}.monthly_budget_usd",
+        )
+
+        parse_cost(
+            config.get("default_resource_monthly_cap_usd"),
+            f"{environment}.default_resource_monthly_cap_usd",
+        )
+
+        type_caps = require_object(
+            config.get("resource_type_caps_usd"),
+            f"{environment}.resource_type_caps_usd",
+        )
+
+        for resource_type, cap in type_caps.items():
+            if not isinstance(resource_type, str) or not re.fullmatch(
+                r"aws_[a-z0-9_]+",
+                resource_type,
+            ):
+                raise PolicyError(
+                    f"Invalid AWS resource type cap key: {resource_type!r}"
+                )
+
+            parse_cost(
+                cap,
+                f"{environment}.resource_type_caps_usd.{resource_type}",
+            )
+
+    attribution = require_object(
+        policy.get("attribution"),
+        "policy.attribution",
+    )
+
+    required_tags = attribution.get("required_tags")
+    allowed_environments = attribution.get("environment_tag_values")
+
+    if (
+        not isinstance(required_tags, list)
+        or not required_tags
+        or any(not isinstance(tag, str) or not tag.strip() for tag in required_tags)
+        or len(required_tags) != len(set(required_tags))
+    ):
+        raise PolicyError("attribution.required_tags must be a unique non-empty string array")
+
+    if (
+        not isinstance(allowed_environments, list)
+        or not allowed_environments
+        or any(
+            value not in expected_environments
+            for value in allowed_environments
+        )
+        or len(allowed_environments) != len(set(allowed_environments))
+    ):
+        raise PolicyError("Invalid attribution.environment_tag_values")
+
+    if not {"Environment", "Owner", "Project"}.issubset(required_tags):
+        raise PolicyError(
+            "Required attribution tags must include Environment, Owner, and Project"
+        )
+
+    estimation = require_object(
+        policy.get("estimation"),
+        "policy.estimation",
+    )
+
+    for field in (
+        "usage_assumptions_documentation_required",
+        "uncertainty_disclosure_required",
+    ):
+        if not isinstance(estimation.get(field), bool):
+            raise PolicyError(f"estimation.{field} must be a boolean")
+
+
+def validate_report(report: dict, environment: str) -> tuple[list, Decimal]:
+    report = require_object(report, "normalized report")
+
+    if report.get("report_version") != "1.0.0":
+        raise PolicyError("Unsupported normalized report version")
+
+    if report.get("currency") != "USD":
+        raise PolicyError("Normalized report currency must be USD")
+
+    summary = require_object(report.get("summary"), "report.summary")
+
+    if summary.get("reconciled") is not True:
+        raise PolicyError("Normalized report is not reconciled")
+
+    resources = report.get("resources")
+
+    if not isinstance(resources, list):
+        raise PolicyError("report.resources must be an array")
+
+    declared_total = parse_cost(
+        summary.get("total_monthly_cost_usd"),
+        "report.summary.total_monthly_cost_usd",
+    )
+
+    calculated_total = Decimal("0")
+    seen_ids = set()
+
+    for index, resource in enumerate(resources):
+        resource = require_object(
+            resource,
+            f"report.resources[{index}]",
+        )
+
+        resource_id = require_string(
+            resource.get("resource_id"),
+            f"resources[{index}].resource_id",
+        )
+
+        if resource_id in seen_ids:
+            raise PolicyError(f"Duplicate resource identity: {resource_id}")
+
+        seen_ids.add(resource_id)
+
+        address = require_string(
+            resource.get("address"),
+            f"resources[{index}].address",
+        )
+
+        resource_type = require_string(
+            resource.get("type"),
+            f"resources[{index}].type",
+        )
+
+        if resource.get("is_supported") is not True:
+            raise PolicyError(
+                f"{address}: resource pricing is unsupported"
+            )
+
+        if resource.get("unsupported_pricing") is True:
+            raise PolicyError(
+                f"{address}: incomplete or unsupported pricing"
+            )
+
+        calculated_total += parse_cost(
+            resource.get("monthly_cost_usd"),
+            f"{address}.monthly_cost_usd",
+        )
+
+        tags = require_object(
+            resource.get("tags"),
+            f"{address}.tags",
+        )
+
+        for key, value in tags.items():
+            if not isinstance(key, str) or not isinstance(value, str):
+                raise PolicyError(
+                    f"{address}: tag keys and values must be strings"
+                )
+
+    if calculated_total != declared_total:
+        raise PolicyError(
+            "Normalized report total does not reconcile with resource totals"
+        )
+
+    return resources, declared_total
+
+
+def evaluate_cost_policy(
+    policy: dict,
+    report: dict,
+    environment: str,
+) -> dict:
+    validate_policy(policy)
+
+    if environment not in policy["environments"]:
+        raise PolicyError(f"Unknown target environment: {environment}")
+
+    resources, total = validate_report(report, environment)
+
+    environment_policy = policy["environments"][environment]
+    budget = parse_cost(
+        environment_policy["monthly_budget_usd"],
+        "monthly_budget_usd",
+    )
+    default_cap = parse_cost(
+        environment_policy["default_resource_monthly_cap_usd"],
+        "default_resource_monthly_cap_usd",
+    )
+
+    type_caps = environment_policy["resource_type_caps_usd"]
+    required_tags = policy["attribution"]["required_tags"]
+    allowed_environments = policy["attribution"]["environment_tag_values"]
+
+    violations = []
+
+    if total > budget:
+        violations.append({
+            "policy_id": "COST-BUDGET-001",
+            "environment": environment,
+            "observed_value_usd": str(total),
+            "configured_limit_usd": str(budget),
+            "message": (
+                f"Projected monthly cost exceeds the {environment} "
+                f"environment budget."
+            ),
+        })
+
+    for resource in resources:
+        address = resource["address"]
+        resource_type = resource["type"]
+        resource_cost = parse_cost(
+            resource["monthly_cost_usd"],
+            f"{address}.monthly_cost_usd",
+        )
+
+        resource_cap = parse_cost(
+            type_caps.get(resource_type, default_cap),
+            f"{resource_type}.resource_cap",
+        )
+
+        if resource_cost > resource_cap:
+            violations.append({
+                "policy_id": "COST-RESOURCE-001",
+                "environment": environment,
+                "resource_id": resource["resource_id"],
+                "resource_address": address,
+                "resource_type": resource_type,
+                "observed_value_usd": str(resource_cost),
+                "configured_limit_usd": str(resource_cap),
+                "message": (
+                    f"{address} exceeds its individual monthly "
+                    f"resource cost limit."
+                ),
+            })
+
+        tags = resource["tags"]
+
+        for tag in required_tags:
+            if not tags.get(tag, "").strip():
+                violations.append({
+                    "policy_id": "COST-ATTRIBUTION-001",
+                    "environment": environment,
+                    "resource_id": resource["resource_id"],
+                    "resource_address": address,
+                    "tag": tag,
+                    "message": f"{address} is missing required tag {tag}.",
+                })
+
+        tagged_environment = tags.get("Environment")
+
+        if tagged_environment:
+            if tagged_environment not in allowed_environments:
+                violations.append({
+                    "policy_id": "COST-ATTRIBUTION-002",
+                    "environment": environment,
+                    "resource_id": resource["resource_id"],
+                    "resource_address": address,
+                    "observed_value": tagged_environment,
+                    "message": (
+                        f"{address} has an invalid Environment tag value."
+                    ),
+                })
+            elif tagged_environment != environment:
+                violations.append({
+                    "policy_id": "COST-ATTRIBUTION-003",
+                    "environment": environment,
+                    "resource_id": resource["resource_id"],
+                    "resource_address": address,
+                    "observed_value": tagged_environment,
+                    "expected_value": environment,
+                    "message": (
+                        f"{address} Environment tag does not match "
+                        f"the target environment."
+                    ),
+                })
+
+    return {
+        "evaluation_version": "1.0.0",
+        "policy_version": policy["policy_version"],
+        "environment": environment,
+        "currency": "USD",
+        "cost_period": "monthly",
+        "status": "DENY" if violations else "PASS",
+        "summary": {
+            "projected_monthly_cost_usd": str(total),
+            "monthly_budget_usd": str(budget),
+            "resource_count": len(resources),
+            "violation_count": len(violations),
+        },
+        "violations": violations,
+    }
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        description="Evaluate normalized costs against Cost Gate policies."
+    )
+
+    parser.add_argument("--policy", required=True)
+    parser.add_argument("--report", required=True)
+    parser.add_argument("--environment", required=True)
+    parser.add_argument("--output", default="-")
+
+    return parser
+
+
+def main() -> int:
+    args = build_parser().parse_args()
+
+    try:
+        policy = load_json(Path(args.policy))
+        report = load_json(Path(args.report))
+
+        result = evaluate_cost_policy(
+            policy,
+            report,
+            args.environment,
+        )
+
+        serialized = json.dumps(result, indent=2, default=str) + "\n"
+
+        if args.output == "-":
+            print(serialized, end="")
+        else:
+            output = Path(args.output)
+            output.parent.mkdir(parents=True, exist_ok=True)
+            output.write_text(serialized, encoding="utf-8")
+
+        return 1 if result["status"] == "DENY" else 0
+
+    except (PolicyError, OSError) as exc:
+        error = {
+            "status": "ERROR",
+            "error": str(exc),
+        }
+        print(json.dumps(error, indent=2), file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())
