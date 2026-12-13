@@ -233,5 +233,42 @@ class CostPolicyTests(unittest.TestCase):
 
         self.assertEqual(result["policy_version"], "1.0.0")
 
+    
+    def test_unknown_top_level_policy_field_rejected(self):
+        policy = make_policy()
+        policy["unexpected_setting"] = True
+
+        with self.assertRaisesRegex(PolicyError, "unexpected fields"):
+            evaluate_cost_policy(policy, make_report(), "dev")
+
+    def test_unknown_environment_policy_field_rejected(self):
+        policy = make_policy()
+        policy["environments"]["dev"]["unexpected_limit"] = 500
+
+        with self.assertRaisesRegex(PolicyError, "unexpected fields"):
+            evaluate_cost_policy(policy, make_report(), "dev")
+
+    def test_unknown_attribution_policy_field_rejected(self):
+        policy = make_policy()
+        policy["attribution"]["unexpected_tag_rule"] = True
+
+        with self.assertRaisesRegex(PolicyError, "unexpected fields"):
+            evaluate_cost_policy(policy, make_report(), "dev")
+
+    def test_unknown_estimation_policy_field_rejected(self):
+        policy = make_policy()
+        policy["estimation"]["unexpected_setting"] = True
+
+        with self.assertRaisesRegex(PolicyError, "unexpected fields"):
+            evaluate_cost_policy(policy, make_report(), "dev")
+
+    def test_invalid_environment_tag_type_rejected(self):
+        policy = make_policy()
+        policy["attribution"]["environment_tag_values"] = [["dev"]]
+
+        with self.assertRaises(PolicyError):
+            evaluate_cost_policy(policy, make_report(), "dev")
+
+
 if __name__ == "__main__":
     unittest.main()

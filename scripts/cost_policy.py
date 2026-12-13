@@ -46,6 +46,25 @@ def require_string(value: Any, field: str) -> str:
     return value
 
 
+def require_exact_keys(
+    value: dict,
+    expected: set[str],
+    field: str,
+) -> None:
+    missing = expected - set(value)
+    unexpected = set(value) - expected
+
+    if missing:
+        raise PolicyError(
+            f"{field}: missing required fields: {sorted(missing)}"
+        )
+
+    if unexpected:
+        raise PolicyError(
+            f"{field}: unexpected fields: {sorted(unexpected)}"
+        )
+
+
 def load_json(path: Path) -> dict:
     try:
         with path.open("r", encoding="utf-8-sig") as file:
@@ -63,6 +82,19 @@ def load_json(path: Path) -> dict:
 
 def validate_policy(policy: dict) -> None:
     policy = require_object(policy, "policy")
+
+    require_exact_keys(
+        policy,
+        {
+            "policy_version",
+            "currency",
+            "cost_period",
+            "environments",
+            "attribution",
+            "estimation",
+        },
+        "policy",
+    )
 
     version = require_string(
         policy.get("policy_version"),
@@ -85,10 +117,17 @@ def validate_policy(policy: dict) -> None:
 
     expected_environments = {"dev", "staging", "prod"}
 
-    if set(environments) != expected_environments:
-        raise PolicyError(
-            "Policy must define exactly dev, staging, and prod environments"
-        )
+    require_exact_keys(
+        environments,
+        expected_environments,
+        "policy.environments",
+    )
+
+    environment_keys = {
+        "monthly_budget_usd",
+        "default_resource_monthly_cap_usd",
+        "resource_type_caps_usd",
+    }
 
     for environment, config in environments.items():
         config = require_object(
@@ -96,18 +135,24 @@ def validate_policy(policy: dict) -> None:
             f"policy.environments.{environment}",
         )
 
+        require_exact_keys(
+            config,
+            environment_keys,
+            f"policy.environments.{environment}",
+        )
+
         parse_cost(
-            config.get("monthly_budget_usd"),
+            config["monthly_budget_usd"],
             f"{environment}.monthly_budget_usd",
         )
 
         parse_cost(
-            config.get("default_resource_monthly_cap_usd"),
+            config["default_resource_monthly_cap_usd"],
             f"{environment}.default_resource_monthly_cap_usd",
         )
 
         type_caps = require_object(
-            config.get("resource_type_caps_usd"),
+            config["resource_type_caps_usd"],
             f"{environment}.resource_type_caps_usd",
         )
 
@@ -130,22 +175,35 @@ def validate_policy(policy: dict) -> None:
         "policy.attribution",
     )
 
-    required_tags = attribution.get("required_tags")
-    allowed_environments = attribution.get("environment_tag_values")
+    require_exact_keys(
+        attribution,
+        {"required_tags", "environment_tag_values"},
+        "policy.attribution",
+    )
+
+    required_tags = attribution["required_tags"]
+    allowed_environments = attribution["environment_tag_values"]
 
     if (
         not isinstance(required_tags, list)
         or not required_tags
-        or any(not isinstance(tag, str) or not tag.strip() for tag in required_tags)
+        or any(
+            not isinstance(tag, str) or not tag.strip()
+            for tag in required_tags
+        )
         or len(required_tags) != len(set(required_tags))
     ):
-        raise PolicyError("attribution.required_tags must be a unique non-empty string array")
+        raise PolicyError(
+            "attribution.required_tags must be a unique "
+            "non-empty string array"
+        )
 
     if (
         not isinstance(allowed_environments, list)
         or not allowed_environments
         or any(
-            value not in expected_environments
+            not isinstance(value, str)
+            or value not in expected_environments
             for value in allowed_environments
         )
         or len(allowed_environments) != len(set(allowed_environments))
@@ -154,7 +212,8 @@ def validate_policy(policy: dict) -> None:
 
     if not {"Environment", "Owner", "Project"}.issubset(required_tags):
         raise PolicyError(
-            "Required attribution tags must include Environment, Owner, and Project"
+            "Required attribution tags must include "
+            "Environment, Owner, and Project"
         )
 
     estimation = require_object(
@@ -162,11 +221,20 @@ def validate_policy(policy: dict) -> None:
         "policy.estimation",
     )
 
+    require_exact_keys(
+        estimation,
+        {
+            "usage_assumptions_documentation_required",
+            "uncertainty_disclosure_required",
+        },
+        "policy.estimation",
+    )
+
     for field in (
         "usage_assumptions_documentation_required",
         "uncertainty_disclosure_required",
     ):
-        if not isinstance(estimation.get(field), bool):
+        if not isinstance(estimation[field], bool):
             raise PolicyError(f"estimation.{field} must be a boolean")
 
 
@@ -224,14 +292,10 @@ def validate_report(report: dict, environment: str) -> tuple[list, Decimal]:
         )
 
         if resource.get("is_supported") is not True:
-            raise PolicyError(
-                f"{address}: resource pricing is unsupported"
-            )
+            raise PolicyError(f"{address}: resource pricing is unsupported")
 
         if resource.get("unsupported_pricing") is True:
-            raise PolicyError(
-                f"{address}: incomplete or unsupported pricing"
-            )
+            raise PolicyError(f"{address}: incomplete or unsupported pricing")
 
         calculated_total += parse_cost(
             resource.get("monthly_cost_usd"),
@@ -270,10 +334,12 @@ def evaluate_cost_policy(
     resources, total = validate_report(report, environment)
 
     environment_policy = policy["environments"][environment]
+
     budget = parse_cost(
         environment_policy["monthly_budget_usd"],
         "monthly_budget_usd",
     )
+
     default_cap = parse_cost(
         environment_policy["default_resource_monthly_cap_usd"],
         "default_resource_monthly_cap_usd",
@@ -293,13 +359,14 @@ def evaluate_cost_policy(
             "configured_limit_usd": str(budget),
             "message": (
                 f"Projected monthly cost exceeds the {environment} "
-                f"environment budget."
+                "environment budget."
             ),
         })
 
     for resource in resources:
         address = resource["address"]
         resource_type = resource["type"]
+
         resource_cost = parse_cost(
             resource["monthly_cost_usd"],
             f"{address}.monthly_cost_usd",
@@ -321,7 +388,7 @@ def evaluate_cost_policy(
                 "configured_limit_usd": str(resource_cap),
                 "message": (
                     f"{address} exceeds its individual monthly "
-                    f"resource cost limit."
+                    "resource cost limit."
                 ),
             })
 
@@ -362,7 +429,7 @@ def evaluate_cost_policy(
                     "expected_value": environment,
                     "message": (
                         f"{address} Environment tag does not match "
-                        f"the target environment."
+                        "the target environment."
                     ),
                 })
 
