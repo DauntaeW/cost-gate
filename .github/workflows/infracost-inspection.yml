@@ -109,7 +109,6 @@ jobs:
 
           echo "::endgroup::"
 
-      
       - name: Verify usage assumptions with Terraform plan JSON
         shell: bash
         env:
@@ -219,6 +218,46 @@ jobs:
           print(f"Successfully validated {len(files)} Infracost artifacts.")
           PY
 
+      - name: Validate cost policy contract
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          "$RUNNER_TEMP/schema-venv/bin/python" - <<'PY'
+          import json
+          from pathlib import Path
+          from jsonschema import Draft202012Validator
+
+          schema = json.loads(
+              Path("policies/cost-policy.schema.json").read_text(
+                  encoding="utf-8-sig"
+              )
+          )
+
+          policy = json.loads(
+              Path("policies/cost-policy.json").read_text(
+                  encoding="utf-8-sig"
+              )
+          )
+
+          Draft202012Validator.check_schema(schema)
+
+          validator = Draft202012Validator(schema)
+          errors = sorted(
+              validator.iter_errors(policy),
+              key=lambda error: list(error.absolute_path)
+          )
+
+          if errors:
+              for error in errors:
+                  location = ".".join(map(str, error.absolute_path))
+                  print(f"FAIL: {location}: {error.message}")
+
+              raise SystemExit(1)
+
+          print("PASS: Cost policy conforms to its JSON Schema.")
+          PY
+
       - name: Test Infracost report adapter
         shell: bash
         run: |
@@ -325,7 +364,7 @@ jobs:
               raise SystemExit("Usage comparison did not use address matching.")
 
           if hcl_comparison["matching_strategy"] != "address":
-              raise SystemExit("HCL comparison did not use address matching.")
+              raise SystemExit("HCL reconciliation did not use address matching.")
 
           if usage_delta["changes"]["added"] or usage_delta["changes"]["removed"]:
               raise SystemExit("Usage comparison unexpectedly added or removed resources.")
@@ -364,8 +403,104 @@ jobs:
           print("PASS: HCL and plan JSON estimates reconcile.")
           PY
 
+      - name: Evaluate normalized reports against cost policy
+        shell: bash
+        run: |
+          set -euo pipefail
 
-      - name: Upload Infracost estimates
+          mkdir -p artifacts/policy-results
+
+          python3 - <<'PY'
+          import json
+          import subprocess
+          import sys
+          from pathlib import Path
+
+          policy = "policies/cost-policy.json"
+          normalized = Path("artifacts/normalized")
+          output_dir = Path("artifacts/policy-results")
+
+          expectations = {
+              "pass": ("PASS", set()),
+              "budget-exceeded": ("DENY", {"COST-BUDGET-001"}),
+              "resource-cap-exceeded": ("DENY", {"COST-RESOURCE-001"}),
+              "missing-tags": ("DENY", {"COST-ATTRIBUTION-001"}),
+              "usage-based": ("PASS", set()),
+              "usage-based-hcl": ("PASS", set()),
+              "usage-based-plan-json": ("PASS", set()),
+          }
+
+          for fixture, (expected_status, expected_policy_ids) in expectations.items():
+              report = normalized / f"{fixture}.json"
+              output = output_dir / f"{fixture}.json"
+
+              command = [
+                  sys.executable,
+                  "scripts/cost_policy.py",
+                  "--policy", policy,
+                  "--report", str(report),
+                  "--environment", "dev",
+                  "--output", str(output),
+              ]
+
+              completed = subprocess.run(
+                  command,
+                  capture_output=True,
+                  text=True,
+                  check=False,
+              )
+
+              expected_exit_code = {
+                  "PASS": 0,
+                  "DENY": 1,
+              }[expected_status]
+
+              if completed.returncode != expected_exit_code:
+                  print(f"FAIL: {fixture}")
+                  print(f"Expected exit code: {expected_exit_code}")
+                  print(f"Actual exit code: {completed.returncode}")
+                  print(completed.stdout)
+                  print(completed.stderr)
+                  raise SystemExit(1)
+
+              if not output.is_file():
+                  raise SystemExit(
+                      f"ERROR: Evaluator did not create {output}"
+                  )
+
+              result = json.loads(output.read_text(encoding="utf-8"))
+              actual_status = result.get("status")
+
+              if actual_status != expected_status:
+                  raise SystemExit(
+                      f"{fixture}: expected {expected_status}, "
+                      f"received {actual_status}"
+                  )
+
+              actual_policy_ids = {
+                  violation["policy_id"]
+                  for violation in result["violations"]
+              }
+
+              if actual_policy_ids != expected_policy_ids:
+                  raise SystemExit(
+                      f"{fixture}: expected policy IDs "
+                      f"{sorted(expected_policy_ids)}, received "
+                      f"{sorted(actual_policy_ids)}"
+                  )
+
+              print(
+                  f"PASS: {fixture} -> {actual_status}; "
+                  f"violations={sorted(actual_policy_ids)}"
+              )
+
+          print(
+              f"Successfully evaluated {len(expectations)} "
+              "normalized Infracost reports."
+          )
+          PY
+
+      - name: Upload Infracost estimates and policy results
         if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -374,5 +509,6 @@ jobs:
             artifacts/infracost/*.json
             artifacts/normalized/*.json
             artifacts/comparisons/*.json
+            artifacts/policy-results/*.json
           if-no-files-found: warn
           retention-days: 7
