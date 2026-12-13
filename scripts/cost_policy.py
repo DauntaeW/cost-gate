@@ -247,6 +247,16 @@ def validate_report(report: dict, environment: str) -> tuple[list, Decimal]:
     if report.get("currency") != "USD":
         raise PolicyError("Normalized report currency must be USD")
 
+    estimator = require_object(report.get("estimator"), "report.estimator")
+
+    if estimator.get("name") != "infracost":
+        raise PolicyError("Normalized report estimator must be infracost")
+
+    require_string(
+        estimator.get("version"),
+        "report.estimator.version",
+    )
+
     summary = require_object(report.get("summary"), "report.summary")
 
     if summary.get("reconciled") is not True:
@@ -257,23 +267,49 @@ def validate_report(report: dict, environment: str) -> tuple[list, Decimal]:
     if not isinstance(resources, list):
         raise PolicyError("report.resources must be an array")
 
+    resource_count = summary.get("resource_count")
+
+    if (
+        not isinstance(resource_count, int)
+        or isinstance(resource_count, bool)
+        or resource_count != len(resources)
+    ):
+        raise PolicyError("Normalized report resource_count mismatch")
+
+    declared_costed_count = summary.get("costed_resource_count")
+
+    if (
+        not isinstance(declared_costed_count, int)
+        or isinstance(declared_costed_count, bool)
+        or declared_costed_count < 0
+    ):
+        raise PolicyError(
+            "Normalized report costed_resource_count must be "
+            "a non-negative integer"
+        )
+
     declared_total = parse_cost(
         summary.get("total_monthly_cost_usd"),
         "report.summary.total_monthly_cost_usd",
     )
 
+    declared_resource_total = parse_cost(
+        summary.get("resource_total_monthly_cost_usd"),
+        "report.summary.resource_total_monthly_cost_usd",
+    )
+
     calculated_total = Decimal("0")
+    calculated_costed_count = 0
     seen_ids = set()
 
     for index, resource in enumerate(resources):
-        resource = require_object(
-            resource,
-            f"report.resources[{index}]",
-        )
+        field = f"report.resources[{index}]"
+
+        resource = require_object(resource, field)
 
         resource_id = require_string(
             resource.get("resource_id"),
-            f"resources[{index}].resource_id",
+            f"{field}.resource_id",
         )
 
         if resource_id in seen_ids:
@@ -283,24 +319,57 @@ def validate_report(report: dict, environment: str) -> tuple[list, Decimal]:
 
         address = require_string(
             resource.get("address"),
-            f"resources[{index}].address",
+            f"{field}.address",
         )
 
-        resource_type = require_string(
-            resource.get("type"),
-            f"resources[{index}].type",
-        )
+        require_string(resource.get("type"), f"{field}.type")
 
         if resource.get("is_supported") is not True:
             raise PolicyError(f"{address}: resource pricing is unsupported")
 
-        if resource.get("unsupported_pricing") is True:
+        if resource.get("unsupported_pricing") is not False:
             raise PolicyError(f"{address}: incomplete or unsupported pricing")
 
-        calculated_total += parse_cost(
+        is_free = resource.get("is_free")
+
+        if not isinstance(is_free, bool):
+            raise PolicyError(f"{address}: is_free must be a boolean")
+
+        base_cost = parse_cost(
+            resource.get("base_monthly_cost_usd"),
+            f"{address}.base_monthly_cost_usd",
+        )
+
+        usage_cost = parse_cost(
+            resource.get("usage_monthly_cost_usd"),
+            f"{address}.usage_monthly_cost_usd",
+        )
+
+        monthly_cost = parse_cost(
             resource.get("monthly_cost_usd"),
             f"{address}.monthly_cost_usd",
         )
+
+        if base_cost + usage_cost != monthly_cost:
+            raise PolicyError(
+                f"{address}: base plus usage cost does not equal "
+                "monthly cost"
+            )
+
+        if is_free and monthly_cost != 0:
+            raise PolicyError(
+                f"{address}: free resource cannot have a non-zero cost"
+            )
+
+        cost_components = resource.get("cost_components")
+
+        if not isinstance(cost_components, list):
+            raise PolicyError(
+                f"{address}: cost_components must be an array"
+            )
+
+        if cost_components:
+            calculated_costed_count += 1
 
         tags = require_object(
             resource.get("tags"),
@@ -313,9 +382,22 @@ def validate_report(report: dict, environment: str) -> tuple[list, Decimal]:
                     f"{address}: tag keys and values must be strings"
                 )
 
+        calculated_total += monthly_cost
+
+    if calculated_costed_count != declared_costed_count:
+        raise PolicyError(
+            "Normalized report costed_resource_count mismatch"
+        )
+
     if calculated_total != declared_total:
         raise PolicyError(
-            "Normalized report total does not reconcile with resource totals"
+            "Normalized report total does not reconcile "
+            "with resource totals"
+        )
+
+    if calculated_total != declared_resource_total:
+        raise PolicyError(
+            "Normalized report resource total does not reconcile"
         )
 
     return resources, declared_total

@@ -73,6 +73,10 @@ def make_report(cost="20"):
                 "cost_components": [],
             }
         ],
+        "estimator": {
+            "name": "infracost",
+            "version": "2.23.0",
+        },
     }
 
 class CostPolicyTests(unittest.TestCase):
@@ -268,6 +272,64 @@ class CostPolicyTests(unittest.TestCase):
 
         with self.assertRaises(PolicyError):
             evaluate_cost_policy(policy, make_report(), "dev")
+    
+
+    def test_resource_count_mismatch_is_rejected(self):
+        report = make_report()
+        report["summary"]["resource_count"] = 2
+
+        with self.assertRaisesRegex(PolicyError, "resource_count mismatch"):
+            evaluate_cost_policy(make_policy(), report, "dev")
+
+    def test_costed_resource_count_mismatch_is_rejected(self):
+        report = make_report()
+        report["summary"]["costed_resource_count"] = 0
+
+        with self.assertRaisesRegex(
+            PolicyError,
+            "costed_resource_count mismatch",
+        ):
+            evaluate_cost_policy(make_policy(), report, "dev")
+
+    def test_resource_total_mismatch_is_rejected(self):
+        report = make_report()
+        report["summary"]["resource_total_monthly_cost_usd"] = "25"
+
+        with self.assertRaisesRegex(
+            PolicyError,
+            "resource total does not reconcile",
+        ):
+            evaluate_cost_policy(make_policy(), report, "dev")
+
+    def test_base_and_usage_cost_mismatch_is_rejected(self):
+        report = make_report()
+        report["resources"][0]["base_monthly_cost_usd"] = "15"
+
+        with self.assertRaisesRegex(
+            PolicyError,
+            "base plus usage cost",
+        ):
+            evaluate_cost_policy(make_policy(), report, "dev")
+
+    def test_free_resource_with_nonzero_cost_is_rejected(self):
+        report = make_report()
+        report["resources"][0]["is_free"] = True
+
+        with self.assertRaisesRegex(
+            PolicyError,
+            "free resource cannot have a non-zero cost",
+        ):
+            evaluate_cost_policy(make_policy(), report, "dev")
+
+    def test_missing_estimator_metadata_is_rejected(self):
+        report = make_report()
+        report["estimator"] = {
+            "name": "infracost",
+            "version": "2.23.0",
+        }
+
+        with self.assertRaises(PolicyError):
+            evaluate_cost_policy(make_policy(), report, "dev")
 
 
 if __name__ == "__main__":
