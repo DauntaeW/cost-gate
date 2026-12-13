@@ -426,19 +426,40 @@ def validate_normalized_report(report: dict, label: str) -> None:
         )
 
 
-def compare_reports(before: dict, after: dict) -> dict:
+
+def compare_reports(
+    before: dict,
+    after: dict,
+    match_by: str = "resource_id",
+) -> dict:
     validate_normalized_report(before, "before report")
     validate_normalized_report(after, "after report")
 
-    before_resources = {
-        resource["resource_id"]: resource
-        for resource in before["resources"]
-    }
+    if match_by not in {"resource_id", "address"}:
+        raise ReportError(
+            "match_by must be either 'resource_id' or 'address'"
+        )
 
-    after_resources = {
-        resource["resource_id"]: resource
-        for resource in after["resources"]
-    }
+    def index_resources(report: dict, label: str) -> dict:
+        indexed = {}
+
+        for resource in report["resources"]:
+            key = require_string(
+                resource.get(match_by),
+                f"{label}.resource.{match_by}",
+            )
+
+            if key in indexed:
+                raise ReportError(
+                    f"{label}: duplicate {match_by} identity: {key}"
+                )
+
+            indexed[key] = resource
+
+        return indexed
+
+    before_resources = index_resources(before, "before report")
+    after_resources = index_resources(after, "after report")
 
     before_total = Decimal(
         before["summary"]["total_monthly_cost_usd"]
@@ -454,15 +475,18 @@ def compare_reports(before: dict, after: dict) -> dict:
         "unchanged": [],
     }
 
-    all_ids = sorted(set(before_resources) | set(after_resources))
+    all_keys = sorted(
+        set(before_resources) | set(after_resources)
+    )
 
-    for resource_id in all_ids:
-        old = before_resources.get(resource_id)
-        new = after_resources.get(resource_id)
+    for key in all_keys:
+        old = before_resources.get(key)
+        new = after_resources.get(key)
 
         if old is None:
             changes["added"].append({
-                "resource_id": resource_id,
+                "match_key": key,
+                "resource_id": new["resource_id"],
                 "address": new["address"],
                 "type": new["type"],
                 "monthly_cost_usd": new["monthly_cost_usd"],
@@ -471,7 +495,8 @@ def compare_reports(before: dict, after: dict) -> dict:
 
         if new is None:
             changes["removed"].append({
-                "resource_id": resource_id,
+                "match_key": key,
+                "resource_id": old["resource_id"],
                 "address": old["address"],
                 "type": old["type"],
                 "monthly_cost_usd": old["monthly_cost_usd"],
@@ -481,12 +506,13 @@ def compare_reports(before: dict, after: dict) -> dict:
         old_cost = Decimal(old["monthly_cost_usd"])
         new_cost = Decimal(new["monthly_cost_usd"])
         delta = new_cost - old_cost
-
         tags_changed = old["tags"] != new["tags"]
 
         if delta != 0 or tags_changed:
             changes["changed"].append({
-                "resource_id": resource_id,
+                "match_key": key,
+                "before_resource_id": old["resource_id"],
+                "after_resource_id": new["resource_id"],
                 "address": new["address"],
                 "type": new["type"],
                 "before_monthly_cost_usd": decimal_string(old_cost),
@@ -496,7 +522,8 @@ def compare_reports(before: dict, after: dict) -> dict:
             })
         else:
             changes["unchanged"].append({
-                "resource_id": resource_id,
+                "match_key": key,
+                "resource_id": new["resource_id"],
                 "address": new["address"],
                 "monthly_cost_usd": decimal_string(new_cost),
             })
@@ -504,6 +531,7 @@ def compare_reports(before: dict, after: dict) -> dict:
     return {
         "comparison_version": REPORT_VERSION,
         "currency": "USD",
+        "matching_strategy": match_by,
         "summary": {
             "before_monthly_cost_usd": decimal_string(before_total),
             "after_monthly_cost_usd": decimal_string(after_total),
@@ -561,6 +589,13 @@ def build_parser() -> argparse.ArgumentParser:
         default="-",
         help="Output JSON file. Defaults to stdout.",
     )
+    compare_parser.add_argument(
+        "--match-by",
+        choices=("resource_id", "address"),
+        default="resource_id",
+        help="Resource identity used to match reports.",
+    )
+
 
     return parser
 
@@ -584,7 +619,11 @@ def main() -> int:
             before = load_json(Path(args.before))
             after = load_json(Path(args.after))
 
-            comparison = compare_reports(before, after)
+            comparison = compare_reports(
+                before,
+                after,
+                match_by=args.match_by,
+            )
 
             write_json(comparison, args.output)
 
