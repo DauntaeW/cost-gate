@@ -472,8 +472,8 @@ class CostPolicyCliTests(unittest.TestCase):
                 "Invalid JSON",
                 result["error"]["message"],
             )
-            self.assertEqual(stdout, "")
-            self.assertEqual(stderr, "")
+            self.assertEqual(stdout.getvalue(), "")
+            self.assertEqual(stderr.getvalue(), "")
 
 if __name__ == "__main__":
     unittest.main()
