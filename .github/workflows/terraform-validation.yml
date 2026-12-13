@@ -21,7 +21,7 @@ concurrency:
 
 jobs:
   terraform-validation:
-    name: Terraform Format, Init and Validate
+    name: Terraform and Policy Validation
     runs-on: ubuntu-24.04
     timeout-minutes: 20
 
@@ -32,6 +32,18 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Run Python unit tests
+        run: |
+          python -m unittest discover \
+            -s tests \
+            -p "test_*.py" \
+            -v
 
       - name: Set up Terraform
         uses: hashicorp/setup-terraform@v3
