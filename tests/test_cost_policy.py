@@ -197,13 +197,29 @@ class CostPolicyTests(unittest.TestCase):
             evaluate_cost_policy(make_policy(), report, "dev")
 
     def test_budget_equality_is_allowed(self):
+        report = make_report("50")
+
+        second_resource = dict(report["resources"][0])
+        second_resource["resource_id"] = "project|aws_instance.second"
+        second_resource["address"] = "aws_instance.second"
+
+        report["resources"].append(second_resource)
+        report["summary"]["resource_count"] = 2
+        report["summary"]["costed_resource_count"] = 2
+        report["summary"]["total_monthly_cost_usd"] = "100"
+        report["summary"]["resource_total_monthly_cost_usd"] = "100"
+
         result = evaluate_cost_policy(
             make_policy(),
-            make_report("100"),
+            report,
             "dev",
         )
 
         self.assertEqual(result["status"], "PASS")
+        self.assertEqual(
+            result["summary"]["projected_monthly_cost_usd"],
+            "100",
+        )
 
     def test_bom_json_is_supported(self):
         with tempfile.TemporaryDirectory() as directory:
