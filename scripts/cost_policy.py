@@ -48,7 +48,7 @@ def require_string(value: Any, field: str) -> str:
 
 def load_json(path: Path) -> dict:
     try:
-        with path.open("r", encoding="utf-8") as file:
+        with path.open("r", encoding="utf-8-sig") as file:
             return require_object(
                 json.load(file, parse_float=Decimal),
                 str(path),

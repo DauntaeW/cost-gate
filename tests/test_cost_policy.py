@@ -1,0 +1,221 @@
+
+import json
+import tempfile
+import unittest
+from decimal import Decimal
+from pathlib import Path
+
+from scripts.cost_policy import (
+    PolicyError,
+    evaluate_cost_policy,
+    load_json,
+)
+
+def make_policy():
+    return {
+        "policy_version": "1.0.0",
+        "currency": "USD",
+        "cost_period": "monthly",
+        "environments": {
+            "dev": {
+                "monthly_budget_usd": 100,
+                "default_resource_monthly_cap_usd": 50,
+                "resource_type_caps_usd": {},
+            },
+            "staging": {
+                "monthly_budget_usd": 300,
+                "default_resource_monthly_cap_usd": 100,
+                "resource_type_caps_usd": {},
+            },
+            "prod": {
+                "monthly_budget_usd": 1000,
+                "default_resource_monthly_cap_usd": 250,
+                "resource_type_caps_usd": {},
+            },
+        },
+        "attribution": {
+            "required_tags": ["Environment", "Owner", "Project"],
+            "environment_tag_values": ["dev", "staging", "prod"],
+        },
+        "estimation": {
+            "usage_assumptions_documentation_required": True,
+            "uncertainty_disclosure_required": True,
+        },
+    }
+
+def make_report(cost="20"):
+    return {
+        "report_version": "1.0.0",
+        "currency": "USD",
+        "summary": {
+            "resource_count": 1,
+            "costed_resource_count": 1,
+            "total_monthly_cost_usd": cost,
+            "resource_total_monthly_cost_usd": cost,
+            "reconciled": True,
+        },
+        "resources": [
+            {
+                "resource_id": "project|aws_instance.example",
+                "address": "aws_instance.example",
+                "type": "aws_instance",
+                "tags": {
+                    "Environment": "dev",
+                    "Owner": "platform",
+                    "Project": "cost-gate",
+                },
+                "is_supported": True,
+                "is_free": False,
+                "unsupported_pricing": False,
+                "base_monthly_cost_usd": cost,
+                "usage_monthly_cost_usd": "0",
+                "monthly_cost_usd": cost,
+                "cost_components": [],
+            }
+        ],
+    }
+
+class CostPolicyTests(unittest.TestCase):
+
+    def test_compliant_report_passes(self):
+        result = evaluate_cost_policy(
+            make_policy(),
+            make_report(),
+            "dev",
+        )
+
+        self.assertEqual(result["status"], "PASS")
+        self.assertEqual(result["summary"]["violation_count"], 0)
+
+    def test_total_budget_violation_denies(self):
+        result = evaluate_cost_policy(
+            make_policy(),
+            make_report("101"),
+            "dev",
+        )
+
+        self.assertEqual(result["status"], "DENY")
+        self.assertIn(
+            "COST-BUDGET-001",
+            [v["policy_id"] for v in result["violations"]],
+        )
+
+    def test_resource_cap_violation_denies_below_total_budget(self):
+        policy = make_policy()
+        report = make_report("60")
+
+        result = evaluate_cost_policy(policy, report, "dev")
+
+        self.assertEqual(result["status"], "DENY")
+        self.assertEqual(
+            result["summary"]["projected_monthly_cost_usd"],
+            "60",
+        )
+        self.assertEqual(
+            result["summary"]["monthly_budget_usd"],
+            "100",
+        )
+        self.assertIn(
+            "COST-RESOURCE-001",
+            [v["policy_id"] for v in result["violations"]],
+        )
+
+    def test_resource_type_cap_overrides_default_cap(self):
+        policy = make_policy()
+        policy["environments"]["dev"]["resource_type_caps_usd"] = {
+            "aws_instance": 25,
+        }
+
+        result = evaluate_cost_policy(
+            policy,
+            make_report("30"),
+            "dev",
+        )
+
+        self.assertIn(
+            "COST-RESOURCE-001",
+            [v["policy_id"] for v in result["violations"]],
+        )
+
+    def test_missing_required_tag_denies(self):
+        report = make_report()
+        del report["resources"][0]["tags"]["Owner"]
+
+        result = evaluate_cost_policy(
+            make_policy(),
+            report,
+            "dev",
+        )
+
+        self.assertIn(
+            "COST-ATTRIBUTION-001",
+            [v["policy_id"] for v in result["violations"]],
+        )
+
+    def test_environment_mismatch_denies(self):
+        report = make_report()
+        report["resources"][0]["tags"]["Environment"] = "prod"
+
+        result = evaluate_cost_policy(
+            make_policy(),
+            report,
+            "dev",
+        )
+
+        self.assertIn(
+            "COST-ATTRIBUTION-003",
+            [v["policy_id"] for v in result["violations"]],
+        )
+
+    def test_invalid_environment_tag_denies(self):
+        report = make_report()
+        report["resources"][0]["tags"]["Environment"] = "development"
+
+        result = evaluate_cost_policy(
+            make_policy(),
+            report,
+            "dev",
+        )
+
+        self.assertIn(
+            "COST-ATTRIBUTION-002",
+            [v["policy_id"] for v in result["violations"]],
+        )
+
+    def test_unsupported_pricing_is_error(self):
+        report = make_report()
+        report["resources"][0]["is_supported"] = False
+
+        with self.assertRaises(PolicyError):
+            evaluate_cost_policy(make_policy(), report, "dev")
+
+    def test_report_total_mismatch_is_error(self):
+        report = make_report("20")
+        report["summary"]["total_monthly_cost_usd"] = "25"
+
+        with self.assertRaises(PolicyError):
+            evaluate_cost_policy(make_policy(), report, "dev")
+
+    def test_budget_equality_is_allowed(self):
+        result = evaluate_cost_policy(
+            make_policy(),
+            make_report("100"),
+            "dev",
+        )
+
+        self.assertEqual(result["status"], "PASS")
+
+    def test_bom_json_is_supported(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "policy.json"
+            path.write_text(
+                '\ufeff{"policy_version": "1.0.0"}',
+                encoding="utf-8",
+            )
+
+            result = load_json(path)
+
+        self.assertEqual(result["policy_version"], "1.0.0")
+
+if __name__ == "__main__":
+    unittest.main()
