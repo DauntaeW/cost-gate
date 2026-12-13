@@ -2,13 +2,17 @@
 import json
 import tempfile
 import unittest
+import io
 from decimal import Decimal
 from pathlib import Path
+from contextlib import redirect_stderr, redirect_stdout
+from unittest.mock import patch
 
 from scripts.cost_policy import (
     PolicyError,
     evaluate_cost_policy,
     load_json,
+    main,
 )
 
 def make_policy():
@@ -341,6 +345,135 @@ class CostPolicyTests(unittest.TestCase):
         with self.assertRaises(PolicyError):
             evaluate_cost_policy(make_policy(), report, "dev")
 
+
+class CostPolicyCliTests(unittest.TestCase):
+
+    def run_cli(self, policy, report, output):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            policy_path = root / "policy.json"
+            report_path = root / "report.json"
+            output_path = root / output
+
+            policy_path.write_text(
+                json.dumps(policy),
+                encoding="utf-8",
+            )
+
+            report_path.write_text(
+                json.dumps(report),
+                encoding="utf-8",
+            )
+
+            stdout = io.StringIO()
+            stderr = io.StringIO()
+
+            with (
+                patch(
+                    "sys.argv",
+                    [
+                        "cost_policy.py",
+                        "--policy",
+                        str(policy_path),
+                        "--report",
+                        str(report_path),
+                        "--environment",
+                        "dev",
+                        "--output",
+                        str(output_path),
+                    ],
+                ),
+                redirect_stdout(stdout),
+                redirect_stderr(stderr),
+            ):
+                exit_code = main()
+
+            result = json.loads(
+                output_path.read_text(encoding="utf-8")
+            )
+
+            return exit_code, result, stdout.getvalue(), stderr.getvalue()
+
+    def test_cli_pass_writes_json_and_returns_zero(self):
+        exit_code, result, stdout, stderr = self.run_cli(
+            make_policy(),
+            make_report(),
+            "results/pass.json",
+        )
+
+        self.assertEqual(exit_code, 0)
+        self.assertEqual(result["status"], "PASS")
+        self.assertEqual(stdout, "")
+        self.assertEqual(stderr, "")
+
+    def test_cli_deny_writes_json_and_returns_one(self):
+        exit_code, result, stdout, stderr = self.run_cli(
+            make_policy(),
+            make_report("101"),
+            "results/deny.json",
+        )
+
+        self.assertEqual(exit_code, 1)
+        self.assertEqual(result["status"], "DENY")
+        self.assertEqual(stdout, "")
+        self.assertEqual(stderr, "")
+
+    def test_cli_error_writes_json_and_returns_two(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            policy_path = root / "policy.json"
+            report_path = root / "report.json"
+            output_path = root / "results/error.json"
+
+            policy_path.write_text(
+                json.dumps(make_policy()),
+                encoding="utf-8",
+            )
+
+            report_path.write_text(
+                "{ invalid json",
+                encoding="utf-8",
+            )
+
+            stdout = io.StringIO()
+            stderr = io.StringIO()
+
+            with (
+                patch(
+                    "sys.argv",
+                    [
+                        "cost_policy.py",
+                        "--policy",
+                        str(policy_path),
+                        "--report",
+                        str(report_path),
+                        "--environment",
+                        "dev",
+                        "--output",
+                        str(output_path),
+                    ],
+                ),
+                redirect_stdout(stdout),
+                redirect_stderr(stderr),
+            ):
+                exit_code = main()
+
+            result = json.loads(
+                output_path.read_text(encoding="utf-8")
+            )
+
+            self.assertEqual(exit_code, 2)
+            self.assertEqual(result["status"], "ERROR")
+            self.assertEqual(
+                result["error"]["type"],
+                "PolicyError",
+            )
+            self.assertIn(
+                "Invalid JSON",
+                result["error"]["message"],
+            )
+            self.assertEqual(stdout, "")
+            self.assertEqual(stderr, "")
 
 if __name__ == "__main__":
     unittest.main()

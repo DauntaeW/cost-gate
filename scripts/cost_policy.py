@@ -558,8 +558,22 @@ def main() -> int:
             args.environment,
         )
 
-        serialized = json.dumps(result, indent=2, default=str) + "\n"
+        exit_code = 1 if result["status"] == "DENY" else 0
 
+    except (PolicyError, OSError) as exc:
+        result = {
+            "evaluation_version": "1.0.0",
+            "status": "ERROR",
+            "error": {
+                "type": type(exc).__name__,
+                "message": str(exc),
+            },
+        }
+        exit_code = 2
+
+    serialized = json.dumps(result, indent=2, default=str) + "\n"
+
+    try:
         if args.output == "-":
             print(serialized, end="")
         else:
@@ -567,16 +581,22 @@ def main() -> int:
             output.parent.mkdir(parents=True, exist_ok=True)
             output.write_text(serialized, encoding="utf-8")
 
-        return 1 if result["status"] == "DENY" else 0
-
-    except (PolicyError, OSError) as exc:
-        error = {
+    except OSError as exc:
+        output_error = {
+            "evaluation_version": "1.0.0",
             "status": "ERROR",
-            "error": str(exc),
+            "error": {
+                "type": "OutputError",
+                "message": str(exc),
+            },
         }
-        print(json.dumps(error, indent=2), file=sys.stderr)
+        print(
+            json.dumps(output_error, indent=2),
+            file=sys.stderr,
+        )
         return 2
 
+    return exit_code
 
 if __name__ == "__main__":
     sys.exit(main())
