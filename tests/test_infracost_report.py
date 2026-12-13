@@ -53,6 +53,11 @@ class CompareReportsTests(unittest.TestCase):
                 ("aws_s3_bucket.example", 9),
             ],
         )
+
+        before["resources"][1]["resource_id"] = (
+            "another-project|tests/another-project::aws_s3_bucket.example"
+        )
+
         after = make_report(
             "plan|usage-based-plan-json",
             [("aws_s3_bucket.example", 8)],
