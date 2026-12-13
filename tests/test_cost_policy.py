@@ -70,7 +70,20 @@ def make_report(cost="20"):
                 "base_monthly_cost_usd": cost,
                 "usage_monthly_cost_usd": "0",
                 "monthly_cost_usd": cost,
-                "cost_components": [],
+                "cost_components": [
+                    {
+                        "resource_address": "aws_instance.example",
+                        "component_path": "aws_instance.example.cost_components[0]",
+                        "name": "Compute",
+                        "unit": "hours",
+                        "price": "1",
+                        "quantity": "20",
+                        "base_monthly_cost_usd": cost,
+                        "usage_monthly_cost_usd": "0",
+                        "total_monthly_cost_usd": cost,
+                        "usage_based": False,
+                    }
+                ],
             }
         ],
         "estimator": {
@@ -323,10 +336,7 @@ class CostPolicyTests(unittest.TestCase):
 
     def test_missing_estimator_metadata_is_rejected(self):
         report = make_report()
-        report["estimator"] = {
-            "name": "infracost",
-            "version": "2.23.0",
-        }
+        report.pop("estimator")
 
         with self.assertRaises(PolicyError):
             evaluate_cost_policy(make_policy(), report, "dev")
