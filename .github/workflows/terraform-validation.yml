@@ -58,12 +58,15 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ${{ runner.temp }}/terraform-plugin-cache
-          key: ${{ runner.os }}-terraform-${{ hashFiles('tests/fixtures/terraform/**/.terraform.lock.hcl') }}
+          key: ${{ runner.os }}-terraform-${{ hashFiles('tests/fixtures/terraform/**/.terraform.lock.hcl', 'examples/pr-cost-gate/**/.terraform.lock.hcl') }}
           restore-keys: |
             ${{ runner.os }}-terraform-
 
-      - name: Check Terraform formatting
+      - name: Check Terraform fixture formatting
         run: terraform fmt -check -recursive tests/fixtures/terraform
+
+      - name: Check PR workload formatting
+        run: terraform fmt -check -recursive examples/pr-cost-gate
 
       - name: Initialize and validate Terraform fixtures
         shell: bash
@@ -98,12 +101,27 @@ jobs:
             echo "::endgroup::"
           done
 
+      - name: Initialize and validate PR workload
+        shell: bash
+        env:
+          TF_PLUGIN_CACHE_DIR: ${{ runner.temp }}/terraform-plugin-cache
+        run: |
+          set -euo pipefail
+
+          terraform -chdir=examples/pr-cost-gate init \
+            -backend=false \
+            -input=false
+
+          terraform -chdir=examples/pr-cost-gate validate
+
       - name: Upload generated Terraform lock files
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: terraform-provider-lock-files
-          path: tests/fixtures/terraform/**/.terraform.lock.hcl
+          path: |
+            tests/fixtures/terraform/**/.terraform.lock.hcl
+            examples/pr-cost-gate/.terraform.lock.hcl
           include-hidden-files: true
           if-no-files-found: error
           retention-days: 7
