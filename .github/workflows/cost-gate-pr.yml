@@ -433,7 +433,10 @@ jobs:
 
             echo "Updated existing Cost Gate comment."
           else
-            gh pr comment "$PR_NUMBER" --body-file artifacts/pr-comment.md
+            gh api \
+              --method POST \
+              "repos/${GITHUB_REPOSITORY}/issues/${PR_NUMBER}/comments" \
+              -f body="$body"
 
             echo "Created Cost Gate comment."
           fi
