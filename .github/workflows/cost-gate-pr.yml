@@ -1,0 +1,439 @@
+
+name: Cost Gate - Pull Request
+
+on:
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cost-gate-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  cost-evaluation:
+    name: Evaluate Proposed Infrastructure Cost
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+
+    permissions:
+      contents: read
+
+    env:
+      TF_IN_AUTOMATION: "true"
+      TF_INPUT: "false"
+      AWS_ACCESS_KEY_ID: "mock_access_key"
+      AWS_SECRET_ACCESS_KEY: "mock_secret_key"
+      AWS_EC2_METADATA_DISABLED: "true"
+
+    steps:
+      - name: Reject fork pull requests
+        shell: bash
+        env:
+          HEAD_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name }}
+          BASE_REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+
+          if [[ "$HEAD_REPOSITORY" != "$BASE_REPOSITORY" ]]; then
+            echo "::error::Cost evaluation is not permitted for fork pull requests."
+            echo "A trusted maintainer must reproduce the change in a branch within the repository."
+            exit 1
+          fi
+
+      - name: Verify Infracost authentication secret
+        shell: bash
+        env:
+          INFRACOST_CLI_AUTHENTICATION_TOKEN: ${{ secrets.INFRACOST_CLI_AUTHENTICATION_TOKEN }}
+        run: |
+          set -euo pipefail
+
+          if [[ -z "$INFRACOST_CLI_AUTHENTICATION_TOKEN" ]]; then
+            echo "::error::INFRACOST_CLI_AUTHENTICATION_TOKEN is not configured."
+            exit 1
+          fi
+
+      - name: Checkout base revision
+        uses: actions/checkout@v7
+        with:
+          repository: ${{ github.repository }}
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: base
+          persist-credentials: false
+
+      - name: Checkout proposed revision
+        uses: actions/checkout@v7
+        with:
+          repository: ${{ github.repository }}
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: head
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.15.8"
+          terraform_wrapper: false
+
+      - name: Create Terraform provider cache
+        run: mkdir -p "$RUNNER_TEMP/terraform-plugin-cache"
+
+      - name: Cache Terraform providers
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/terraform-plugin-cache
+          key: ${{ runner.os }}-cost-gate-${{ hashFiles('base/examples/pr-cost-gate/.terraform.lock.hcl', 'head/examples/pr-cost-gate/.terraform.lock.hcl') }}
+          restore-keys: |
+            ${{ runner.os }}-cost-gate-
+
+      - name: Install Infracost CLI
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          curl -fsSL https://raw.githubusercontent.com/infracost/cli/main/scripts/install.sh \
+            | INFRACOST_VERSION=v2.23.0 sh
+
+          infracost --version
+
+      - name: Generate base and proposed Terraform plans
+        shell: bash
+        env:
+          TF_PLUGIN_CACHE_DIR: ${{ runner.temp }}/terraform-plugin-cache
+        run: |
+          set -euo pipefail
+
+          for revision in base head; do
+            workload="${revision}/examples/pr-cost-gate"
+
+            echo "::group::Terraform initialization: ${revision}"
+
+            terraform -chdir="${workload}" init \
+              -backend=false \
+              -input=false \
+              -lockfile=readonly
+
+            echo "::endgroup::"
+
+            echo "::group::Terraform plan: ${revision}"
+
+            terraform -chdir="${workload}" plan \
+              -refresh=false \
+              -input=false \
+              -lock=false \
+              -out="${RUNNER_TEMP}/${revision}.tfplan"
+
+            terraform -chdir="${workload}" show \
+              -json "${RUNNER_TEMP}/${revision}.tfplan" \
+              > "${RUNNER_TEMP}/${revision}.tfplan.json"
+
+            echo "::endgroup::"
+          done
+
+      - name: Generate Infracost estimates
+        shell: bash
+        env:
+          INFRACOST_CLI_AUTHENTICATION_TOKEN: ${{ secrets.INFRACOST_CLI_AUTHENTICATION_TOKEN }}
+        run: |
+          set -euo pipefail
+
+          mkdir -p artifacts/infracost
+
+          infracost scan "${RUNNER_TEMP}/base.tfplan.json" \
+            --json \
+            > artifacts/infracost/base.json
+
+          infracost scan "${RUNNER_TEMP}/head.tfplan.json" \
+            --json \
+            > artifacts/infracost/head.json
+
+      - name: Normalize estimates and compare revisions
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          mkdir -p artifacts/normalized artifacts/comparison artifacts/policy
+
+          python3 head/scripts/infracost_report.py normalize \
+            artifacts/infracost/base.json \
+            --output artifacts/normalized/base.json
+
+          python3 head/scripts/infracost_report.py normalize \
+            artifacts/infracost/head.json \
+            --output artifacts/normalized/head.json
+
+          python3 head/scripts/infracost_report.py compare \
+            artifacts/normalized/base.json \
+            artifacts/normalized/head.json \
+            --match-by address \
+            --output artifacts/comparison/cost-delta.json
+
+      - name: Evaluate proposed cost against policy
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          python3 - <<'PY'
+          import json
+          import subprocess
+          import sys
+          from decimal import Decimal
+          from pathlib import Path
+
+          root = Path("head")
+          artifacts = Path("artifacts")
+
+          result_path = artifacts / "policy" / "evaluation.json"
+          comment_path = artifacts / "pr-comment.md"
+
+          command = [
+              sys.executable,
+              str(root / "scripts/cost_policy.py"),
+              "--policy", str(root / "policies/cost-policy.json"),
+              "--report", str(artifacts / "normalized/head.json"),
+              "--environment", "dev",
+              "--output", str(result_path),
+          ]
+
+          evaluation = subprocess.run(
+              command,
+              capture_output=True,
+              text=True,
+              check=False,
+          )
+
+          result = json.loads(result_path.read_text(encoding="utf-8"))
+          comparison = json.loads(
+              (artifacts / "comparison/cost-delta.json").read_text(
+                  encoding="utf-8"
+              )
+          )
+          report = json.loads(
+              (artifacts / "normalized/head.json").read_text(
+                  encoding="utf-8"
+              )
+          )
+
+          def money(value):
+              return f"${Decimal(str(value)):,.2f}"
+
+          def markdown(value):
+              return str(value).replace("|", "\\|").replace("\n", " ")
+
+          summary = result.get("summary", {})
+          delta = comparison["summary"]["monthly_delta_usd"]
+          status = result.get("status", "ERROR")
+
+          lines = [
+              "<!-- cost-gate-pr-report -->",
+              "## Cost Gate Evaluation",
+              "",
+              f"**Policy result:** `{status}`",
+              f"**Environment:** `dev`",
+              f"**Policy version:** `{result.get('policy_version', 'unknown')}`",
+              "",
+              "| Metric | Monthly cost |",
+              "|---|---:|",
+              f"| Base revision | {money(comparison['summary']['before_monthly_cost_usd'])} |",
+              f"| Proposed revision | {money(comparison['summary']['after_monthly_cost_usd'])} |",
+              f"| Monthly delta | {money(delta)} |",
+              f"| Dev budget | {money(summary.get('monthly_budget_usd', 0))} |",
+              "",
+              f"**Resources evaluated:** {summary.get('resource_count', 0)}",
+              f"**Policy violations:** {summary.get('violation_count', 0)}",
+              "",
+              "### Proposed resource cost breakdown",
+              "",
+              "| Resource | Type | Monthly cost |",
+              "|---|---|---:|",
+          ]
+
+          resources = sorted(
+              report["resources"],
+              key=lambda item: Decimal(item["monthly_cost_usd"]),
+              reverse=True,
+          )
+
+          if resources:
+              for resource in resources:
+                  lines.append(
+                      f"| `{markdown(resource['address'])}` "
+                      f"| `{markdown(resource['type'])}` "
+                      f"| {money(resource['monthly_cost_usd'])} |"
+                  )
+          else:
+              lines.append("| No resources | — | $0.00 |")
+
+          changes = comparison["changes"]
+          changed_items = (
+              changes["added"] + changes["removed"] + changes["changed"]
+          )
+
+          if changed_items:
+              lines.extend([
+                  "",
+                  "### Resource changes",
+                  "",
+                  "| Resource | Change | Monthly delta |",
+                  "|---|---|---:|",
+              ])
+
+              for item in changed_items:
+                  if "monthly_delta_usd" in item:
+                      change_type = "Modified"
+                      change_delta = money(item["monthly_delta_usd"])
+                  elif "monthly_cost_usd" in item:
+                      if item in changes["added"]:
+                          change_type = "Added"
+                          change_delta = money(item["monthly_cost_usd"])
+                      else:
+                          change_type = "Removed"
+                          change_delta = f"-{money(item['monthly_cost_usd'])}"
+                  else:
+                      change_type = "Changed"
+                      change_delta = "—"
+
+                  lines.append(
+                      f"| `{markdown(item['address'])}` "
+                      f"| {change_type} | {change_delta} |"
+                  )
+
+          violations = result.get("violations", [])
+
+          if violations:
+              lines.extend(["", "### Policy violations", ""])
+
+              for violation in violations:
+                  resource = violation.get(
+                      "resource_address",
+                      violation.get("resource_id", "Environment"),
+                  )
+                  lines.append(
+                      f"- **{markdown(violation['policy_id'])}** — "
+                      f"`{markdown(resource)}`: "
+                      f"{markdown(violation['message'])}"
+                  )
+
+          if status == "ERROR":
+              error = result.get("error", {})
+              lines.extend([
+                  "",
+                  "### Evaluation error",
+                  "",
+                  markdown(error.get("message", "Unknown evaluation error.")),
+              ])
+
+          lines.extend([
+              "",
+              "---",
+              "Generated by Cost Gate. This evaluation does not deploy infrastructure "
+              "or modify trusted cost baselines.",
+          ])
+
+          comment_path.write_text(
+              "\n".join(lines) + "\n",
+              encoding="utf-8",
+          )
+
+          print(comment_path.read_text(encoding="utf-8"))
+
+          if evaluation.returncode != 0:
+              print(
+                  f"Cost policy evaluator exited with {evaluation.returncode}.",
+                  file=sys.stderr,
+              )
+              print(evaluation.stderr, file=sys.stderr)
+              sys.exit(evaluation.returncode)
+          PY
+
+      - name: Upload PR cost report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cost-gate-pr-report
+          path: artifacts/pr-comment.md
+          if-no-files-found: warn
+          retention-days: 7
+
+  publish-pr-comment:
+    name: Publish Cost Gate PR Comment
+    runs-on: ubuntu-24.04
+    needs:
+      - cost-evaluation
+    if: >-
+      always() &&
+      needs.cost-evaluation.result != 'cancelled' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+
+    permissions:
+      pull-requests: write
+
+    steps:
+      - name: Download cost report
+        uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: cost-gate-pr-report
+          path: artifacts
+
+      - name: Prepare fallback report when evaluation failed early
+        shell: bash
+        env:
+          EVALUATION_RESULT: ${{ needs.cost-evaluation.result }}
+        run: |
+          set -euo pipefail
+
+          if [[ ! -s artifacts/pr-comment.md ]]; then
+            mkdir -p artifacts
+
+            cat > artifacts/pr-comment.md <<EOF
+          <!-- cost-gate-pr-report -->
+          ## Cost Gate Evaluation
+
+          **Result:** \`${EVALUATION_RESULT}\`
+
+          Cost evaluation did not produce a complete report.
+
+          Review the [GitHub Actions run](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}) for the failing step.
+
+          This pull request must not be considered cost-approved.
+          EOF
+          fi
+
+      - name: Create or update PR comment
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+
+          body="$(cat artifacts/pr-comment.md)"
+
+          existing_comment_id="$(
+            gh api --paginate \
+              "repos/${GITHUB_REPOSITORY}/issues/${PR_NUMBER}/comments" \
+              --jq '.[] | select(.body | contains("<!-- cost-gate-pr-report -->")) | .id' \
+              | tail -n 1
+          )"
+
+          if [[ -n "$existing_comment_id" ]]; then
+            gh api \
+              --method PATCH \
+              "repos/${GITHUB_REPOSITORY}/issues/comments/${existing_comment_id}" \
+              -f body="$body"
+
+            echo "Updated existing Cost Gate comment."
+          else
+            gh pr comment "$PR_NUMBER" --body-file artifacts/pr-comment.md
+
+            echo "Created Cost Gate comment."
+          fi
