@@ -369,6 +369,30 @@ class BaselineValidatorTests(unittest.TestCase):
             self.assertEqual(exit_code, 0)
             self.assertEqual(result["status"], "PASS")
 
+    def test_policy_object_must_match_exact_policy_bytes(self):
+        different_policy = build_policy()
+        different_policy["environments"]["dev"]["monthly_budget_usd"] = 101
+
+        different_policy_bytes = (
+            json.dumps(different_policy, indent=2) + "\n"
+        ).encode("utf-8")
+
+        mismatched_baseline = dict(self.baseline)
+        mismatched_baseline["policy_sha256"] = hashlib.sha256(
+            different_policy_bytes
+        ).hexdigest()
+
+        with self.assertRaisesRegex(
+            BaselineValidationError,
+            "does not match the exact policy file bytes",
+        ):
+            validate_baseline(
+                mismatched_baseline,
+                self.schema,
+                self.policy,
+                different_policy_bytes,
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

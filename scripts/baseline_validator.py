@@ -110,6 +110,26 @@ def validate_integrity(
     policy_bytes: bytes,
 ) -> str:
     try:
+        policy_from_bytes = json.loads(
+            policy_bytes.decode("utf-8-sig"),
+            parse_float=Decimal,
+        )
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise BaselineValidationError(
+            "Unable to parse the exact cost policy bytes"
+        ) from exc
+
+    if not isinstance(policy_from_bytes, dict):
+        raise BaselineValidationError(
+            "The exact cost policy bytes must contain a JSON object"
+        )
+
+    if policy_from_bytes != policy:
+        raise BaselineValidationError(
+            "Parsed cost policy does not match the exact policy file bytes"
+        )
+
+    try:
         validate_policy(policy)
     except PolicyError as exc:
         raise BaselineValidationError(
@@ -144,7 +164,6 @@ def validate_integrity(
         )
 
     return policy_sha256
-
 
 def validate_resources(
     baseline: dict,
