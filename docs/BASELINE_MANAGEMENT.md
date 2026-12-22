@@ -26,6 +26,34 @@ A baseline records:
 
 Raw Infracost output is not the trusted baseline format.
 
+### Monetary Representation
+
+All monetary values use canonical, non-negative decimal strings.
+
+Examples:
+
+- `"0"`
+- `"20"`
+- `"20.123456789"`
+
+Numeric JSON values and scientific notation are not accepted.
+
+This preserves decimal precision and avoids binary floating-point
+representation errors.
+
+### Validation Responsibilities
+
+JSON Schema validates the structural contract, required fields,
+data types, supported environments, and field formats.
+
+Semantic validation is responsible for:
+
+- Unique Terraform resource addresses.
+- Reconciliation of resource costs against the recorded total.
+- Environment tag consistency.
+- Monetary precision and arithmetic consistency.
+- Baseline metadata integrity.
+
 ## 3. Environment Isolation
 
 Each environment has an independent baseline:
