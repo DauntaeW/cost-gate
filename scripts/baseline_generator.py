@@ -17,6 +17,12 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
+# Support both package execution (-m scripts.baseline_generator) and direct
+# execution (python scripts/baseline_generator.py) from the repository root.
+REPOSITORY_ROOT = Path(__file__).resolve().parent.parent
+if str(REPOSITORY_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPOSITORY_ROOT))
+
 from scripts.baseline_validator import (
     BaselineValidationError,
     load_json,
