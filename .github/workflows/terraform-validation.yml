@@ -50,14 +50,6 @@ jobs:
             -p "test_*.py" \
             -v
 
-      
-      - name: Run baseline validator unit tests
-        run: |
-          python -m unittest discover \
-            -s tests \
-            -p "test_baseline_validator.py" \
-            -v
-
 
       - name: Set up Terraform
         uses: hashicorp/setup-terraform@v3
