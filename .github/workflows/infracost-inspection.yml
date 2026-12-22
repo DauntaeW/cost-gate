@@ -403,6 +403,54 @@ jobs:
           print("PASS: HCL and plan JSON estimates reconcile.")
           PY
 
+      - name: Generate and validate development baseline
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          mkdir -p artifacts/baselines
+
+          python3 scripts/baseline_generator.py \
+            --report artifacts/normalized/pass.json \
+            --schema baselines/baseline.schema.json \
+            --policy policies/cost-policy.json \
+            --environment dev \
+            --source-commit "$GITHUB_SHA" \
+            --output artifacts/baselines/dev.json
+
+          python3 scripts/baseline_validator.py \
+            --baseline artifacts/baselines/dev.json \
+            --schema baselines/baseline.schema.json \
+            --policy policies/cost-policy.json \
+            --output artifacts/baselines/dev-validation.json
+
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+
+          baseline = json.loads(
+              Path("artifacts/baselines/dev.json").read_text(encoding="utf-8")
+          )
+          validation = json.loads(
+              Path("artifacts/baselines/dev-validation.json").read_text(
+                  encoding="utf-8"
+              )
+          )
+
+          if validation.get("status") != "PASS":
+              raise SystemExit("Generated development baseline did not validate.")
+
+          if baseline.get("environment") != "dev":
+              raise SystemExit("Generated baseline has the wrong environment.")
+
+          print(
+              "PASS: generated and validated dev baseline "
+              f"with {len(baseline['resources'])} resources and "
+              f"${baseline['monthly_total_usd']}/month."
+          )
+          PY
+
+
       - name: Evaluate normalized reports against cost policy
         shell: bash
         run: |
@@ -510,5 +558,6 @@ jobs:
             artifacts/normalized/*.json
             artifacts/comparisons/*.json
             artifacts/policy-results/*.json
+            artifacts/baselines/**
           if-no-files-found: warn
           retention-days: 7

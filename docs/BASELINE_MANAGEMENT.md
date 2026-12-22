@@ -3,58 +3,85 @@
 ## 1. Purpose
 
 Cost Gate maintains trusted monthly cost snapshots for dev, staging, and prod.
-
-Baselines provide a reference point for evaluating proposed infrastructure changes and tracking environment cost over time.
+Baselines provide the reference point for evaluating proposed infrastructure
+changes and tracking environment cost over time.
 
 ## 2. Baseline Format
 
-Each baseline uses the normalized contract defined in:
+Each baseline follows `baselines/baseline.schema.json` and records the schema
+version, environment, UTC generation timestamp, source Git commit, cost policy
+version and exact policy SHA-256, currency, monthly total, estimator metadata,
+and resource-level cost and attribution data.
 
-`baselines/baseline.schema.json`
+All monetary values are canonical, non-negative decimal strings. Numeric JSON
+values and scientific notation are not accepted. Decimal arithmetic is used
+for reconciliation; binary floating-point arithmetic is not used.
 
-A baseline records:
+Raw Infracost output is not a trusted baseline format. The normalized report
+produced by `scripts/infracost_report.py` is the generator input.
 
-- Schema version.
-- Environment.
-- Generation timestamp in UTC.
-- Source Git commit SHA.
-- Cost policy version.
-- SHA-256 hash of the exact cost policy file.
-- Currency and monthly total.
-- Infracost CLI name and version.
-- Individual resource addresses, types, monthly costs, and attribution tags.
+## 3. Generation Engine
 
-Raw Infracost output is not the trusted baseline format.
+`scripts/baseline_generator.py` converts one normalized Infracost report into
+one environment-specific baseline.
 
-### Monetary Representation
+The generator requires:
 
-All monetary values use canonical, non-negative decimal strings.
+- A normalized report with report version `1.0.0` and USD currency.
+- The production baseline schema.
+- The exact cost policy JSON file.
+- A target environment (`dev`, `staging`, or `prod`).
+- A 40-character lowercase source commit SHA.
+- An output path.
 
-Examples:
+The generator carries forward the normalized report's Infracost estimator
+name and version. A timestamp may be supplied for deterministic testing;
+otherwise the generator uses the current UTC time.
 
-- `"0"`
-- `"20"`
-- `"20.123456789"`
+The generator does not silently filter resources. Every resource in the input
+report must have an Environment tag equal to the requested baseline
+environment. Mixed-environment reports fail closed. This prevents a baseline
+from appearing complete when resources were silently omitted.
 
-Numeric JSON values and scientific notation are not accepted.
+The generator rejects duplicate Terraform addresses, malformed AWS resource
+types, missing or empty required attribution tags, unsupported pricing,
+invalid monetary values, and report-summary/resource-total mismatches.
+Resource costs are summed with `Decimal` and serialized as canonical decimal
+strings.
 
-This preserves decimal precision and avoids binary floating-point
-representation errors.
+The baseline policy hash is calculated from the exact bytes read from the
+policy file, including any UTF-8 BOM. The parsed policy object is validated
+against the existing cost-policy contract and must match those exact bytes.
+The generator then invokes the existing baseline validation logic before
+writing the result.
 
-### Validation Responsibilities
+Output is written atomically: the completed JSON is first written to a
+temporary file in the destination directory and then replaced into place.
+A failed generation must not leave a partial baseline.
 
-JSON Schema validates the structural contract, required fields,
-data types, supported environments, and field formats.
+## 4. CLI Contract
 
-Semantic validation is responsible for:
+Example:
 
-- Unique Terraform resource addresses.
-- Reconciliation of resource costs against the recorded total.
-- Environment tag consistency.
-- Monetary precision and arithmetic consistency.
-- Baseline metadata integrity.
+```bash
+python scripts/baseline_generator.py \
+  --report artifacts/normalized/pass.json \
+  --schema baselines/baseline.schema.json \
+  --policy policies/cost-policy.json \
+  --environment dev \
+  --source-commit "$GITHUB_SHA" \
+  --output artifacts/baselines/dev.json
+```
 
-## 3. Environment Isolation
+Optional `--generated-at` supports deterministic tests and reproducible
+fixtures. The timestamp must be a valid RFC3339 date-time.
+
+Exit codes:
+
+- `0`: baseline generated and validated.
+- `2`: generation or validation error; no trusted output is produced.
+
+## 5. Environment Isolation
 
 Each environment has an independent baseline:
 
@@ -62,77 +89,54 @@ Each environment has an independent baseline:
 - `baselines/staging.json`
 - `baselines/prod.json`
 
-An evaluation must use the baseline matching its target environment.
+A baseline must match its requested environment. A resource from another
+environment is an error, not a resource to be silently discarded. An empty
+inventory with a zero monthly total is valid under the baseline contract.
 
-A baseline from one environment must never be used as a substitute for another.
+## 6. Validation Responsibilities
 
-## 4. Pull Request Access
+JSON Schema validates structural requirements and field formats. The baseline
+validator additionally verifies:
 
-Pull request evaluations:
+- Unique Terraform resource addresses.
+- Exact resource-cost reconciliation.
+- Environment tag consistency.
+- Required attribution tags.
+- Policy version and exact-byte SHA-256 integrity.
+- Policy currency and environment configuration.
 
-- Read the existing baseline.
-- Validate its schema and integrity metadata.
-- Compare proposed infrastructure costs against it.
-- Never modify or replace baseline files.
+The generator reuses this validator rather than maintaining a second,
+divergent set of baseline acceptance rules.
 
-Pull request workflows must not have permission to update trusted baselines.
+## 7. Pull Request Access
 
-## 5. Trusted Baseline Updates
+Pull request evaluations may read and validate trusted baselines. They must
+never modify or replace baseline files. Fork pull requests must not receive
+baseline write permissions or privileged credentials.
 
-Baseline updates are restricted to trusted workflows running after changes are merged into the protected default branch.
+## 8. Trusted Baseline Updates
 
-An update must:
+Baseline updates are restricted to trusted workflows running after changes
+are merged into the protected default branch. A future update workflow must
+generate a fresh Terraform plan and Infracost estimate, validate the estimate
+and attribution, generate the baseline, validate it, and only then commit it.
 
-1. Obtain the approved source revision.
-2. Generate a fresh Terraform plan and Infracost estimate.
-3. Validate the cost estimate.
-4. Validate resource attribution.
-5. Validate the applicable cost policy.
-6. Generate the normalized baseline.
-7. Validate the baseline schema and metadata.
-8. Commit the updated snapshot.
+Phase 4C implements generation and CI verification only. It does not create
+initial environment baselines or commit baseline changes.
 
-A failed validation must prevent the update.
+## 9. Integrity and Concurrency
 
-## 6. Integrity Controls
-
-The baseline records:
-
-- Source commit SHA to identify the source revision.
-- Policy version to identify the policy release.
-- Policy SHA-256 to identify the exact policy contents.
-- Generation timestamp to establish when the snapshot was created.
-
+The source commit identifies the code revision used to produce the snapshot.
+The policy version and SHA-256 identify the exact policy contract used.
 Git history provides an auditable record of baseline changes.
 
-Baseline updates must be serialized to prevent concurrent workflows from overwriting one another.
+Trusted baseline mutation must be serialized to prevent concurrent workflows
+from overwriting one another. A baseline must never be accepted solely
+because its JSON is syntactically valid.
 
-A baseline must not be accepted solely because its JSON is syntactically valid.
+## 10. Failure Behavior
 
-## 7. Cost Consistency
-
-The baseline total represents the normalized monthly cost of its recorded resources.
-
-The evaluator must verify that:
-
-- Resource addresses are unique.
-- Resource costs are valid and non-negative.
-- The recorded total agrees with the resource-level costs within the defined monetary precision.
-- Resource Environment tags match the baseline environment.
-- Required attribution tags are present.
-
-Missing or inconsistent cost information must result in ERROR rather than silently producing a trusted snapshot.
-
-## 8. Baseline Lifecycle
-
-Initial baseline files will be generated only after Terraform fixtures and Infracost estimation are operational.
-
-Placeholder or invented cost snapshots must not be treated as trusted baselines.
-
-Schema changes must be versioned and validated before existing snapshots are migrated.
-
-## 9. Security Boundary
-
-Only trusted default-branch workflows may write baseline snapshots.
-
-Untrusted pull requests must never receive baseline write permissions or privileged credentials.
+Missing or inconsistent cost information, unsupported pricing, mixed
+environments, invalid metadata, or failed validation results in ERROR.
+Generation must fail closed and must not replace an existing valid baseline
+with a partial or unvalidated document.
