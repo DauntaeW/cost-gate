@@ -24,7 +24,7 @@ provider "aws" {
 
 resource "aws_instance" "app" {
   ami           = "ami-0123456789abcdef0"
-  instance_type = "t3.micro"
+  instance_type = "m5.large"
 
   tags = {
     Name        = "cost-gate-pr-demo"
