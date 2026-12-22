@@ -392,6 +392,34 @@ class BaselineValidatorTests(unittest.TestCase):
                 self.policy,
                 different_policy_bytes,
             )
+    def test_baseline_validates_against_production_cost_policy(self):
+        policy_path = ROOT / "policies" / "cost-policy.json"
+        policy_bytes = policy_path.read_bytes()
+
+        production_policy = json.loads(
+            policy_bytes.decode("utf-8-sig")
+        )
+
+        baseline = build_baseline(
+            production_policy,
+            policy_bytes,
+        )
+
+        result = validate_baseline(
+            baseline,
+            self.schema,
+            production_policy,
+            policy_bytes,
+        )
+
+        self.assertEqual(result["status"], "PASS")
+        self.assertEqual(result["environment"], "dev")
+        self.assertEqual(result["policy_version"], "1.0.0")
+        self.assertEqual(result["summary"]["resource_count"], 1)
+        self.assertEqual(
+            result["policy_sha256"],
+            hashlib.sha256(policy_bytes).hexdigest(),
+        )
 
 
 if __name__ == "__main__":
