@@ -264,6 +264,14 @@ def build_parser() -> argparse.ArgumentParser:
         help="Destination baseline JSON file.",
     )
 
+    parser.add_argument(
+        "--generated-at",
+        help=(
+            "Optional RFC3339 generation timestamp. "
+            "Defaults to the current UTC time."
+        ),
+    )
+
     return parser
 
 
@@ -284,6 +292,7 @@ def main() -> int:
             schema=schema,
             policy=policy,
             policy_bytes=policy_bytes,
+            generated_at=args.generated_at,
         )
 
         write_json_atomic(
