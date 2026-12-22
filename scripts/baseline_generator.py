@@ -140,6 +140,26 @@ def generate_baseline(
                 f"resources[{index}] must be an object"
             )
 
+        address = resource.get("address", f"resources[{index}]")
+        is_supported = resource.get("is_supported")
+        unsupported_pricing = resource.get("unsupported_pricing")
+
+        if not isinstance(is_supported, bool):
+            raise BaselineGenerationError(
+                f"{address}: is_supported must be a boolean"
+            )
+
+        if not isinstance(unsupported_pricing, bool):
+            raise BaselineGenerationError(
+                f"{address}: unsupported_pricing must be a boolean"
+            )
+
+        if not is_supported or unsupported_pricing:
+            raise BaselineGenerationError(
+                f"{address}: unsupported or incomplete pricing cannot be "
+                "used to generate a trusted baseline"
+            )
+
         baseline_resources.append({
             "address": resource.get("address"),
             "type": resource.get("type"),
