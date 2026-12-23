@@ -153,9 +153,29 @@ The source commit identifies the code revision used to produce the snapshot.
 The policy version and SHA-256 identify the exact policy contract used.
 Git history provides an auditable record of baseline changes.
 
+The `.github/workflows/baseline-update.yml` workflow is the trusted,
+manually dispatched entry point for baseline refreshes. It requires the
+workflow run to originate from `refs/heads/main`, verifies the repository
+context, and serializes executions with a non-cancelling concurrency group.
+It delegates estimate generation, normalization, baseline generation, and
+semantic validation to the reusable Infracost Inspection workflow.
+
+The update workflow has read-only repository permissions. It does not push
+commits, overwrite tracked snapshots, or bypass branch protection. Instead,
+it uploads the three generated and validated snapshots as a run-scoped
+artifact for review. An operator must inspect the artifact and submit the
+proposed snapshot changes through a normal pull request. The existing PR
+checks validate those changes before merge. This keeps baseline mutation
+behind normal review and required status checks.
+
+The reusable inspection workflow remains available for manual diagnostic
+runs. The trusted wrapper is the approved baseline-refresh entry point;
+diagnostic runs do not acquire baseline write permissions.
+
 Trusted baseline mutation must be serialized to prevent concurrent workflows
 from overwriting one another. A baseline must never be accepted solely
-because its JSON is syntactically valid.
+because its JSON is syntactically valid. No workflow may write baseline
+snapshots directly to protected `main`.
 
 ## 10. Failure Behavior
 
