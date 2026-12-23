@@ -177,7 +177,36 @@ from overwriting one another. A baseline must never be accepted solely
 because its JSON is syntactically valid. No workflow may write baseline
 snapshots directly to protected `main`.
 
-## 10. Failure Behavior
+## 10. Baseline Transition Governance
+
+`scripts/baseline_governance.py` validates a proposed baseline update against
+the snapshots and policy that exist on the PR base revision. The
+`.github/workflows/baseline-integrity.yml` workflow runs this check with full
+Git history and read-only repository permissions.
+
+For each of dev, staging, and prod, governance:
+
+- Validates the existing snapshot against the base policy bytes and the
+  proposed snapshot against the candidate policy bytes.
+- Confirms the existing snapshot source commit is an ancestor of the PR base
+  commit and the proposed source commit is an ancestor of the PR head commit.
+- Rejects future generation timestamps.
+- If a snapshot changes, requires a different source commit that descends from
+  the previous snapshot's source commit, and a strictly later generation
+  timestamp.
+- Requires all three environment snapshots to remain present.
+
+These checks reject unknown or unrelated provenance, stale/replayed snapshots,
+timestamp rollback, and partial environment updates. A policy change requires
+the proposed snapshots to be regenerated against the candidate policy. The
+workflow emits a run-scoped JSON governance result and does not write
+repository files.
+
+The provenance check establishes Git ancestry, not the accuracy of the
+underlying cloud usage assumptions. Baseline values remain estimates whose
+uncertainty is documented in the estimation model.
+
+## 11. Failure Behavior
 
 Missing or inconsistent cost information, unsupported pricing, mixed
 environments, invalid metadata, or failed validation results in ERROR.
