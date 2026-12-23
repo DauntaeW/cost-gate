@@ -176,6 +176,46 @@ jobs:
             --match-by address \
             --output artifacts/comparison/cost-delta.json
 
+      - name: Validate trusted development baseline
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          mkdir -p artifacts/baseline artifacts/normalized artifacts/comparison
+
+          python3 head/scripts/baseline_validator.py \
+            --baseline base/baselines/dev.json \
+            --schema head/baselines/baseline.schema.json \
+            --policy head/policies/cost-policy.json \
+            --output artifacts/baseline/validation.json
+
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+
+          result = json.loads(
+              Path("artifacts/baseline/validation.json").read_text(encoding="utf-8")
+          )
+          if result.get("status") != "PASS":
+              raise SystemExit("Trusted development baseline validation failed")
+          print("Trusted development baseline integrity: PASS")
+          PY
+
+      - name: Convert trusted baseline and compare proposal
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          python3 head/scripts/baseline_report.py \
+            --baseline base/baselines/dev.json \
+            --output artifacts/normalized/trusted-baseline.json
+
+          python3 head/scripts/infracost_report.py compare \
+            artifacts/normalized/trusted-baseline.json \
+            artifacts/normalized/head.json \
+            --match-by address \
+            --output artifacts/comparison/baseline-to-proposed.json
+
       - name: Evaluate proposed cost against policy
         shell: bash
         run: |
@@ -212,7 +252,7 @@ jobs:
 
           result = json.loads(result_path.read_text(encoding="utf-8"))
           comparison = json.loads(
-              (artifacts / "comparison/cost-delta.json").read_text(
+              (artifacts / "comparison/baseline-to-proposed.json").read_text(
                   encoding="utf-8"
               )
           )
@@ -239,10 +279,11 @@ jobs:
               f"**Policy result:** `{status}`",
               f"**Environment:** `dev`",
               f"**Policy version:** `{result.get('policy_version', 'unknown')}`",
+              "**Reference:** validated trusted baseline `baselines/dev.json`",
               "",
               "| Metric | Monthly cost |",
               "|---|---:|",
-              f"| Base revision | {money(comparison['summary']['before_monthly_cost_usd'])} |",
+              f"| Trusted dev baseline | {money(comparison['summary']['before_monthly_cost_usd'])} |",
               f"| Proposed revision | {money(comparison['summary']['after_monthly_cost_usd'])} |",
               f"| Monthly delta | {money(delta)} |",
               f"| Dev budget | {money(summary.get('monthly_budget_usd', 0))} |",
