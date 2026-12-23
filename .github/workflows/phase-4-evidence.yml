@@ -1,0 +1,202 @@
+name: Phase 4 End-to-End Evidence
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: phase-4-end-to-end-evidence
+  cancel-in-progress: false
+
+jobs:
+  verify-trusted-main:
+    name: Verify protected main execution context
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Require repository main branch
+        shell: bash
+        env:
+          REF: ${{ github.ref }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          [[ "$REF" == "refs/heads/main" ]] || {
+            echo "::error::Evidence workflow must run from main."
+            exit 1
+          }
+          [[ "$REPOSITORY" == "DauntaeW/cost-gate" ]] || {
+            echo "::error::Unexpected repository."
+            exit 1
+          }
+          echo "Trusted evidence source: $REPOSITORY@$REF"
+
+  generate-baselines:
+    name: Generate and validate all environment baselines
+    needs: verify-trusted-main
+    uses: ./.github/workflows/infracost-inspection.yml
+    permissions:
+      contents: read
+    secrets: inherit
+
+  verify-end-to-end-evidence:
+    name: Verify generated baselines and governance
+    needs: generate-baselines
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout trusted main with history
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Download generated baseline artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: infracost-fixture-estimates-${{ github.run_id }}
+          path: generated
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Install validation dependencies
+        run: python -m pip install -r requirements-test.txt
+
+      - name: Verify generated environment snapshots
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+
+          root = Path("generated/artifacts/baselines")
+          expected = {
+              "dev": "8.392",
+              "staging": "15.984",
+              "prod": "62.336",
+          }
+
+          evidence = []
+          for environment, expected_total in expected.items():
+              baseline_path = root / f"{environment}.json"
+              validation_path = root / f"{environment}-validation.json"
+              if not baseline_path.is_file() or not validation_path.is_file():
+                  raise SystemExit(f"{environment}: generated baseline evidence is incomplete")
+
+              baseline = json.loads(baseline_path.read_text(encoding="utf-8"))
+              validation = json.loads(validation_path.read_text(encoding="utf-8"))
+
+              if baseline.get("environment") != environment:
+                  raise SystemExit(f"{environment}: environment mismatch")
+              if baseline.get("source_commit") != __import__("os").environ["GITHUB_SHA"]:
+                  raise SystemExit(f"{environment}: source commit mismatch")
+              if validation.get("status") != "PASS":
+                  raise SystemExit(f"{environment}: baseline validator did not PASS")
+              if baseline.get("monthly_total_usd") != expected_total:
+                  raise SystemExit(
+                      f"{environment}: expected fixture total {expected_total}, "
+                      f"got {baseline.get('monthly_total_usd')}"
+                  )
+
+              evidence.append({
+                  "environment": environment,
+                  "status": "PASS",
+                  "resource_count": len(baseline["resources"]),
+                  "monthly_total_usd": baseline["monthly_total_usd"],
+                  "source_commit": baseline["source_commit"],
+                  "policy_sha256": baseline["policy_sha256"],
+              })
+              print(
+                  f"PASS: {environment}: resources={len(baseline['resources'])}, "
+                  f"monthly_total_usd={baseline['monthly_total_usd']}"
+              )
+
+          Path("artifacts/phase-4-evidence").mkdir(parents=True, exist_ok=True)
+          Path("artifacts/phase-4-evidence/baseline-summary.json").write_text(
+              json.dumps({
+                  "evidence_version": "1.0.0",
+                  "workflow_run_id": __import__("os").environ["GITHUB_RUN_ID"],
+                  "source_commit": __import__("os").environ["GITHUB_SHA"],
+                  "environments": evidence,
+              }, indent=2) + "\n",
+              encoding="utf-8",
+          )
+          PY
+
+      - name: Verify baseline provenance transitions
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts/phase-4-evidence
+
+          python3 scripts/baseline_governance.py \
+            --base-dir baselines \
+            --candidate-dir generated/artifacts/baselines \
+            --schema baselines/baseline.schema.json \
+            --base-policy policies/cost-policy.json \
+            --candidate-policy policies/cost-policy.json \
+            --base-git-dir .git \
+            --candidate-git-dir .git \
+            --base-commit "$GITHUB_SHA" \
+            --candidate-commit "$GITHUB_SHA" \
+            --output artifacts/phase-4-evidence/governance.json
+
+      - name: Verify policy fixture evidence
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+
+          root = Path("generated/artifacts/policy-results")
+          expected = {
+              "pass": ("PASS", set()),
+              "budget-exceeded": ("DENY", {"COST-BUDGET-001"}),
+              "resource-cap-exceeded": ("DENY", {"COST-RESOURCE-001"}),
+              "missing-tags": ("DENY", {"COST-ATTRIBUTION-001"}),
+              "usage-based": ("PASS", set()),
+              "usage-based-hcl": ("PASS", set()),
+              "usage-based-plan-json": ("PASS", set()),
+          }
+
+          results = {}
+          for fixture, (status, policy_ids) in expected.items():
+              path = root / f"{fixture}.json"
+              if not path.is_file():
+                  raise SystemExit(f"Missing policy evidence: {path}")
+              result = json.loads(path.read_text(encoding="utf-8"))
+              actual_ids = {item["policy_id"] for item in result.get("violations", [])}
+              if result.get("status") != status or actual_ids != policy_ids:
+                  raise SystemExit(
+                      f"{fixture}: expected {status}/{sorted(policy_ids)}, "
+                      f"got {result.get('status')}/{sorted(actual_ids)}"
+                  )
+              results[fixture] = {
+                  "status": status,
+                  "policy_ids": sorted(policy_ids),
+              }
+              print(f"PASS: {fixture}: {status}")
+
+          Path("artifacts/phase-4-evidence/policy-fixture-summary.json").write_text(
+              json.dumps(results, indent=2) + "\n",
+              encoding="utf-8",
+          )
+          PY
+
+      - name: Upload consolidated Phase 4 evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: phase-4-end-to-end-evidence-${{ github.run_id }}
+          path: artifacts/phase-4-evidence/**
+          if-no-files-found: error
+          retention-days: 30
