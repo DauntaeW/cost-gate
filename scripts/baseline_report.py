@@ -91,7 +91,7 @@ def main() -> int:
         report = baseline_to_report(baseline)
         destination = Path(args.output)
         destination.parent.mkdir(parents=True, exist_ok=True)
-        destination.write_text(json.dumps(report, indent=2) + "\\n", encoding="utf-8")
+        destination.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
         print(json.dumps({"status": "PASS", "environment": baseline["environment"], "resource_count": report["summary"]["resource_count"], "monthly_total_usd": report["summary"]["total_monthly_cost_usd"]}, indent=2))
         return 0
     except (OSError, json.JSONDecodeError, KeyError, TypeError, ValueError, BaselineReportError) as exc:
