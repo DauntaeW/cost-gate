@@ -28,6 +28,17 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
 
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Install Python test dependencies
+        run: |
+          python -m pip install \
+            --disable-pip-version-check \
+            -r requirements-test.txt
+
       - name: Set up Terraform
         uses: hashicorp/setup-terraform@v3
         with:
@@ -58,6 +69,9 @@ jobs:
             "resource-cap-exceeded"
             "missing-tags"
             "usage-based"
+            "baseline-dev"
+            "baseline-staging"
+            "baseline-prod"
           )
 
           mkdir -p artifacts/infracost
@@ -154,13 +168,7 @@ jobs:
         run: |
           set -euo pipefail
 
-          python3 -m venv "$RUNNER_TEMP/schema-venv"
-
-          "$RUNNER_TEMP/schema-venv/bin/python" -m pip install \
-            --disable-pip-version-check \
-            "jsonschema==4.24.0"
-
-          "$RUNNER_TEMP/schema-venv/bin/python" - <<'PY'
+          python - <<'PY'
           import json
           import sys
           from pathlib import Path
@@ -182,6 +190,9 @@ jobs:
               "usage-based-hcl.json",
               "usage-based-plan-json.json",
               "usage-based.json",
+              "baseline-dev.json",
+              "baseline-staging.json",
+              "baseline-prod.json",
           }
 
           files = sorted(artifact_dir.glob("*.json"))
@@ -223,7 +234,7 @@ jobs:
         run: |
           set -euo pipefail
 
-          "$RUNNER_TEMP/schema-venv/bin/python" - <<'PY'
+          python - <<'PY'
           import json
           from pathlib import Path
           from jsonschema import Draft202012Validator
@@ -324,6 +335,9 @@ jobs:
               "usage-based-hcl.json",
               "usage-based-plan-json.json",
               "usage-based.json",
+              "baseline-dev.json",
+              "baseline-staging.json",
+              "baseline-prod.json",
           }
 
           actual = {path.name for path in normalized.glob("*.json")}
@@ -402,6 +416,63 @@ jobs:
           print("PASS: Usage assumptions add exactly $1.24/month.")
           print("PASS: HCL and plan JSON estimates reconcile.")
           PY
+
+      - name: Generate and validate environment baselines
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          mkdir -p artifacts/baselines
+
+          for environment in dev staging prod; do
+            report="artifacts/normalized/baseline-${environment}.json"
+            baseline="artifacts/baselines/${environment}.json"
+            validation="artifacts/baselines/${environment}-validation.json"
+
+            echo "::group::Generate ${environment} baseline"
+
+            python3 scripts/baseline_generator.py \
+              --report "${report}" \
+              --schema baselines/baseline.schema.json \
+              --policy policies/cost-policy.json \
+              --environment "${environment}" \
+              --source-commit "$GITHUB_SHA" \
+              --output "${baseline}"
+
+            python3 scripts/baseline_validator.py \
+              --baseline "${baseline}" \
+              --schema baselines/baseline.schema.json \
+              --policy policies/cost-policy.json \
+              --output "${validation}"
+
+            python3 - "${environment}" "${baseline}" "${validation}" <<'PY'
+          import json
+          import sys
+          from pathlib import Path
+
+          environment, baseline_path, validation_path = sys.argv[1:]
+          baseline = json.loads(Path(baseline_path).read_text(encoding="utf-8"))
+          validation = json.loads(Path(validation_path).read_text(encoding="utf-8"))
+
+          if validation.get("status") != "PASS":
+              raise SystemExit(f"{environment}: baseline validation did not PASS")
+
+          if baseline.get("environment") != environment:
+              raise SystemExit(f"{environment}: baseline environment mismatch")
+
+          if baseline.get("source_commit") != __import__("os").environ["GITHUB_SHA"]:
+              raise SystemExit(f"{environment}: source commit mismatch")
+
+          print(
+              f"PASS: {environment} baseline generated and validated; "
+              f"resources={len(baseline['resources'])}; "
+              f"monthly_total_usd=${baseline['monthly_total_usd']}"
+          )
+          PY
+
+            echo "::endgroup::"
+          done
+
 
       - name: Evaluate normalized reports against cost policy
         shell: bash
@@ -510,5 +581,6 @@ jobs:
             artifacts/normalized/*.json
             artifacts/comparisons/*.json
             artifacts/policy-results/*.json
+            artifacts/baselines/**
           if-no-files-found: warn
           retention-days: 7

@@ -87,6 +87,9 @@ jobs:
             "resource-cap-exceeded"
             "missing-tags"
             "usage-based"
+            "baseline-dev"
+            "baseline-staging"
+            "baseline-prod"
           )
 
           for fixture in "${fixtures[@]}"; do
