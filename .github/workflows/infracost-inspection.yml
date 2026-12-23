@@ -69,6 +69,9 @@ jobs:
             "resource-cap-exceeded"
             "missing-tags"
             "usage-based"
+            "baseline-dev"
+            "baseline-staging"
+            "baseline-prod"
           )
 
           mkdir -p artifacts/infracost
@@ -187,6 +190,9 @@ jobs:
               "usage-based-hcl.json",
               "usage-based-plan-json.json",
               "usage-based.json",
+              "baseline-dev.json",
+              "baseline-staging.json",
+              "baseline-prod.json",
           }
 
           files = sorted(artifact_dir.glob("*.json"))
@@ -329,6 +335,9 @@ jobs:
               "usage-based-hcl.json",
               "usage-based-plan-json.json",
               "usage-based.json",
+              "baseline-dev.json",
+              "baseline-staging.json",
+              "baseline-prod.json",
           }
 
           actual = {path.name for path in normalized.glob("*.json")}
@@ -408,52 +417,61 @@ jobs:
           print("PASS: HCL and plan JSON estimates reconcile.")
           PY
 
-      - name: Generate and validate development baseline
+      - name: Generate and validate environment baselines
         shell: bash
         run: |
           set -euo pipefail
 
           mkdir -p artifacts/baselines
 
-          python3 scripts/baseline_generator.py \
-            --report artifacts/normalized/pass.json \
-            --schema baselines/baseline.schema.json \
-            --policy policies/cost-policy.json \
-            --environment dev \
-            --source-commit "$GITHUB_SHA" \
-            --output artifacts/baselines/dev.json
+          for environment in dev staging prod; do
+            report="artifacts/normalized/baseline-${environment}.json"
+            baseline="artifacts/baselines/${environment}.json"
+            validation="artifacts/baselines/${environment}-validation.json"
 
-          python3 scripts/baseline_validator.py \
-            --baseline artifacts/baselines/dev.json \
-            --schema baselines/baseline.schema.json \
-            --policy policies/cost-policy.json \
-            --output artifacts/baselines/dev-validation.json
+            echo "::group::Generate ${environment} baseline"
 
-          python3 - <<'PY'
+            python3 scripts/baseline_generator.py \
+              --report "${report}" \
+              --schema baselines/baseline.schema.json \
+              --policy policies/cost-policy.json \
+              --environment "${environment}" \
+              --source-commit "$GITHUB_SHA" \
+              --output "${baseline}"
+
+            python3 scripts/baseline_validator.py \
+              --baseline "${baseline}" \
+              --schema baselines/baseline.schema.json \
+              --policy policies/cost-policy.json \
+              --output "${validation}"
+
+            python3 - "${environment}" "${baseline}" "${validation}" <<'PY'
           import json
+          import sys
           from pathlib import Path
 
-          baseline = json.loads(
-              Path("artifacts/baselines/dev.json").read_text(encoding="utf-8")
-          )
-          validation = json.loads(
-              Path("artifacts/baselines/dev-validation.json").read_text(
-                  encoding="utf-8"
-              )
-          )
+          environment, baseline_path, validation_path = sys.argv[1:]
+          baseline = json.loads(Path(baseline_path).read_text(encoding="utf-8"))
+          validation = json.loads(Path(validation_path).read_text(encoding="utf-8"))
 
           if validation.get("status") != "PASS":
-              raise SystemExit("Generated development baseline did not validate.")
+              raise SystemExit(f"{environment}: baseline validation did not PASS")
 
-          if baseline.get("environment") != "dev":
-              raise SystemExit("Generated baseline has the wrong environment.")
+          if baseline.get("environment") != environment:
+              raise SystemExit(f"{environment}: baseline environment mismatch")
+
+          if baseline.get("source_commit") != __import__("os").environ["GITHUB_SHA"]:
+              raise SystemExit(f"{environment}: source commit mismatch")
 
           print(
-              "PASS: generated and validated dev baseline "
-              f"with {len(baseline['resources'])} resources and "
-              f"${baseline['monthly_total_usd']}/month."
+              f"PASS: {environment} baseline generated and validated; "
+              f"resources={len(baseline['resources'])}; "
+              f"monthly_total_usd=${baseline['monthly_total_usd']}"
           )
           PY
+
+            echo "::endgroup::"
+          done
 
 
       - name: Evaluate normalized reports against cost policy
