@@ -1,0 +1,27 @@
+{
+  "schema_version": "1.0.0",
+  "environment": "dev",
+  "generated_at": "2026-12-23T19:36:14Z",
+  "source_commit": "7a7c69ef08e733d71694bcc74905712fcae49b6c",
+  "policy_version": "1.0.0",
+  "policy_sha256": "9de851f65f215e5529a0716c99a229aef9629a52b927609038825b3230d70aa4",
+  "currency": "USD",
+  "monthly_total_usd": "8.392",
+  "estimator": {
+    "name": "infracost",
+    "version": "2.23.0"
+  },
+  "resources": [
+    {
+      "address": "module.scenario.aws_instance.this[0]",
+      "type": "aws_instance",
+      "monthly_cost_usd": "8.392",
+      "tags": {
+        "Environment": "dev",
+        "Name": "dev-cost-gate-0",
+        "Owner": "platform-engineering",
+        "Project": "cost-gate"
+      }
+    }
+  ]
+}
