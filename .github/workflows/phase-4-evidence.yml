@@ -77,7 +77,7 @@ jobs:
           import json
           from pathlib import Path
 
-          root = Path("generated/artifacts/baselines")
+          root = Path("generated/baselines")
           expected = {
               "dev": "8.392",
               "staging": "15.984",
@@ -139,7 +139,7 @@ jobs:
 
           python3 scripts/baseline_governance.py \
             --base-dir baselines \
-            --candidate-dir generated/artifacts/baselines \
+            --candidate-dir generated/baselines \
             --schema baselines/baseline.schema.json \
             --base-policy policies/cost-policy.json \
             --candidate-policy policies/cost-policy.json \
@@ -157,7 +157,7 @@ jobs:
           import json
           from pathlib import Path
 
-          root = Path("generated/artifacts/policy-results")
+          root = Path("generated/policy-results")
           expected = {
               "pass": ("PASS", set()),
               "budget-exceeded": ("DENY", {"COST-BUDGET-001"}),
