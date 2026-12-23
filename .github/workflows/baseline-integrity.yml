@@ -1,0 +1,81 @@
+name: Baseline Integrity Governance
+
+on:
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: baseline-integrity-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  baseline-governance:
+    name: Validate Baseline Provenance and Transitions
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout base revision with history
+        uses: actions/checkout@v7
+        with:
+          repository: ${{ github.repository }}
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: base
+          fetch-depth: 0
+          persist-credentials: true
+
+      - name: Checkout proposed revision with history
+        uses: actions/checkout@v7
+        with:
+          repository: ${{ github.repository }}
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: head
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Fetch proposed commit into base Git object database
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: git -C base fetch --no-tags origin "$HEAD_SHA"
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Install validation dependencies
+        run: python -m pip install -r head/requirements-test.txt
+
+      - name: Validate baseline provenance and transition
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          python3 head/scripts/baseline_governance.py \
+            --base-dir base/baselines \
+            --candidate-dir head/baselines \
+            --schema head/baselines/baseline.schema.json \
+            --base-policy base/policies/cost-policy.json \
+            --candidate-policy head/policies/cost-policy.json \
+            --base-git-dir base/.git \
+            --candidate-git-dir head/.git \
+            --base-commit "$BASE_SHA" \
+            --candidate-commit "$HEAD_SHA" \
+            --output artifacts/baseline-governance/result.json
+
+      - name: Upload governance result
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: baseline-governance-${{ github.run_id }}
+          path: artifacts/baseline-governance/result.json
+          if-no-files-found: warn
+          retention-days: 7
