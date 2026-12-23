@@ -55,6 +55,25 @@ against the existing cost-policy contract and must match those exact bytes.
 The generator then invokes the existing baseline validation logic before
 writing the result.
 
+The Infracost Inspection workflow maintains three independent, plan-only
+Terraform fixtures under:
+
+- `tests/fixtures/terraform/baseline-dev`
+- `tests/fixtures/terraform/baseline-staging`
+- `tests/fixtures/terraform/baseline-prod`
+
+Each fixture uses the matching Environment tag and is estimated independently.
+The workflow normalizes each report, generates its matching baseline, and runs
+the production validator against it. A mismatch between fixture environment,
+requested baseline environment, or resource tags fails closed.
+
+These initial fixtures are synthetic portfolio workloads using mock AWS
+credentials and are never applied. Their estimates demonstrate baseline
+generation and environment isolation; they are not measurements of deployed
+AWS resources, actual account spend, or production utilization. Usage-based
+assumptions are not inferred for these baseline fixtures unless explicitly
+configured in their own Infracost usage input.
+
 Output is written atomically: the completed JSON is first written to a
 temporary file in the destination directory and then replaced into place.
 A failed generation must not leave a partial baseline.
@@ -121,8 +140,12 @@ are merged into the protected default branch. A future update workflow must
 generate a fresh Terraform plan and Infracost estimate, validate the estimate
 and attribution, generate the baseline, validate it, and only then commit it.
 
-Phase 4C implements generation and CI verification only. It does not create
-initial environment baselines or commit baseline changes.
+Phase 4C implements generation and CI verification. Phase 4D adds the three
+environment-specific plan fixtures and generates validated baseline artifacts.
+The artifacts are not committed automatically by the inspection workflow.
+The initial tracked baseline snapshots are established from a successful run
+on the protected default branch, preserving trusted source-commit provenance.
+
 
 ## 9. Integrity and Concurrency
 
