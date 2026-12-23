@@ -1,0 +1,44 @@
+name: Trusted Baseline Update
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: trusted-baseline-update
+  cancel-in-progress: false
+
+jobs:
+  verify-trusted-ref:
+    name: Verify protected default branch
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Require main branch
+        shell: bash
+        env:
+          REF: ${{ github.ref }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+
+          if [[ "$REF" != "refs/heads/main" ]]; then
+            echo "::error::Baseline generation may only run from refs/heads/main."
+            exit 1
+          fi
+
+          if [[ "$REPOSITORY" != "DauntaeW/cost-gate" ]]; then
+            echo "::error::Unexpected repository context."
+            exit 1
+          fi
+
+          echo "Trusted source: $REPOSITORY@$REF"
+
+  generate-and-validate:
+    name: Generate and validate baseline proposal
+    needs: verify-trusted-ref
+    uses: ./.github/workflows/infracost-inspection.yml
+    permissions:
+      contents: read
+    secrets: inherit
