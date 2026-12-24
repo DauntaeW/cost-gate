@@ -179,6 +179,24 @@ jobs:
             --match-by address \
             --output artifacts/comparison/cost-delta.json
 
+      - name: Generate and enforce pricing integrity metadata
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts/pricing-metadata artifacts/pricing-integrity
+          for revision in base head; do
+            python3 head/scripts/pricing_metadata.py \
+              --plan "${RUNNER_TEMP}/${revision}.tfplan.json" \
+              --report "artifacts/normalized/${revision}.json" \
+              --output "artifacts/pricing-metadata/${revision}.json"
+            python3 head/scripts/pricing_integrity.py \
+              --policy head/policies/pricing-integrity-policy.json \
+              --metadata "artifacts/pricing-metadata/${revision}.json" \
+              --report "artifacts/normalized/${revision}.json" \
+              --environment dev \
+              --output "artifacts/pricing-integrity/${revision}.json"
+          done
+
       - name: Generate proposed cost attribution
         shell: bash
         run: |
@@ -281,6 +299,12 @@ jobs:
               )
           )
 
+          pricing_integrity = json.loads(
+              (artifacts / "pricing-integrity/head.json").read_text(
+                  encoding="utf-8"
+              )
+          )
+
           attribution = json.loads(
               (artifacts / "attribution/proposed.json").read_text(encoding="utf-8")
           )
@@ -320,6 +344,14 @@ jobs:
               f"- Usage-assumption share: {Decimal(str(result.get('estimation_uncertainty', {}).get('usage_assumption_ratio', 0))) * 100:.2f}%",
               f"- Environment maximum: {Decimal(str(result.get('estimation_uncertainty', {}).get('maximum_usage_assumption_ratio', 0))) * 100:.2f}%",
               "- This ratio measures usage-based cost exposure; it is not a statistical confidence interval.",
+              "",
+              "### Pricing integrity",
+              "",
+              f"- Estimate freshness: `{pricing_integrity.get('estimate_freshness', 'unknown')}`",
+              f"- Estimate age: {pricing_integrity.get('estimate_age_seconds', 'unknown')} seconds",
+              f"- Pricing region: `{pricing_integrity.get('pricing_region', 'unknown')}`",
+              f"- Pricing catalog freshness: `{pricing_integrity.get('pricing_catalog_freshness', 'unknown')}`",
+              "- Catalog freshness is unverifiable because the Infracost JSON contract does not expose an authoritative AWS catalog update timestamp.",
               "",
               "### Proposed resource cost breakdown",
               "",

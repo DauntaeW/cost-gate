@@ -1,0 +1,14 @@
+{
+  "pricing_integrity_policy_version": "1.0.0",
+  "estimator": {
+    "name": "infracost",
+    "version": "2.23.0"
+  },
+  "maximum_estimate_age_hours": 24,
+  "expected_region_by_environment": {
+    "dev": "us-east-1",
+    "staging": "us-east-1",
+    "prod": "us-east-1"
+  },
+  "pricing_catalog_timestamp_unavailable": "warn"
+}

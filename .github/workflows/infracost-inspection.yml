@@ -403,6 +403,70 @@ jobs:
               )
           PY
 
+      - name: Generate and validate pricing integrity metadata
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts/pricing-metadata artifacts/pricing-integrity
+          declare -A plan_for=(
+            [pass]="pass" [budget-exceeded]="budget-exceeded"
+            [resource-cap-exceeded]="resource-cap-exceeded" [missing-tags]="missing-tags"
+            [usage-based]="usage-based" [baseline-dev]="baseline-dev"
+            [baseline-staging]="baseline-staging" [baseline-prod]="baseline-prod"
+            [usage-based-hcl]="usage-based" [usage-based-plan-json]="usage-based"
+          )
+          declare -A environment_for=(
+            [pass]="dev" [budget-exceeded]="dev" [resource-cap-exceeded]="dev"
+            [missing-tags]="dev" [usage-based]="dev" [baseline-dev]="dev"
+            [baseline-staging]="staging" [baseline-prod]="prod"
+            [usage-based-hcl]="dev" [usage-based-plan-json]="dev"
+          )
+          for report in artifacts/normalized/*.json; do
+            fixture="$(basename "${report}" .json)"
+            plan="${plan_for[${fixture}]:-}"
+            environment="${environment_for[${fixture}]:-}"
+            if [[ -z "${plan}" || -z "${environment}" ]]; then
+              echo "No pricing metadata mapping for ${fixture}" >&2
+              exit 1
+            fi
+            python3 scripts/pricing_metadata.py \
+              --plan "${RUNNER_TEMP}/${plan}.tfplan.json" \
+              --report "${report}" \
+              --output "artifacts/pricing-metadata/${fixture}.json"
+            python3 scripts/pricing_integrity.py \
+              --policy policies/pricing-integrity-policy.json \
+              --metadata "artifacts/pricing-metadata/${fixture}.json" \
+              --report "${report}" \
+              --environment "${environment}" \
+              --output "artifacts/pricing-integrity/${fixture}.json"
+            python3 - "${fixture}" <<'PY'
+          import json
+          import sys
+          from pathlib import Path
+          fixture = sys.argv[1]
+          result = json.loads(Path(f"artifacts/pricing-integrity/{fixture}.json").read_text())
+          if result.get("status") != "PASS" or result.get("pricing_catalog_freshness") != "unverifiable":
+              raise SystemExit(f"{fixture}: pricing integrity evidence is invalid")
+          print(f"PASS: {fixture}; region={result['pricing_region']}; catalog=unverifiable")
+          PY
+          done
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          from jsonschema import Draft202012Validator, FormatChecker
+          for schema_path, document_path in [
+              ("policies/pricing-integrity-policy.schema.json", "policies/pricing-integrity-policy.json"),
+              ("schemas/pricing-metadata.schema.json", "artifacts/pricing-metadata/pass.json"),
+          ]:
+              schema = json.loads(Path(schema_path).read_text())
+              document = json.loads(Path(document_path).read_text())
+              Draft202012Validator.check_schema(schema)
+              errors = list(Draft202012Validator(schema, format_checker=FormatChecker()).iter_errors(document))
+              if errors:
+                  raise SystemExit(f"{document_path}: " + "; ".join(error.message for error in errors))
+              print(f"PASS: {document_path} conforms to {schema_path}")
+          PY
+
       - name: Verify normalized cost reports
         shell: bash
         run: |
@@ -669,6 +733,8 @@ jobs:
           path: |
             artifacts/infracost/*.json
             artifacts/normalized/*.json
+            artifacts/pricing-metadata/*.json
+            artifacts/pricing-integrity/*.json
             artifacts/comparisons/*.json
             artifacts/policy-results/*.json
             artifacts/attribution/**
