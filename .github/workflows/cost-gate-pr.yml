@@ -258,6 +258,7 @@ jobs:
               "--policy", str(root / "policies/cost-policy.json"),
               "--report", str(artifacts / "normalized/head.json"),
               "--environment", "dev",
+              "--uncertainty-policy", str(root / "policies/estimation-uncertainty-policy.json"),
               "--output", str(result_path),
           ]
 
