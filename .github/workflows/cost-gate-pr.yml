@@ -229,7 +229,7 @@ jobs:
           python3 head/scripts/baseline_validator.py \
             --baseline base/baselines/dev.json \
             --schema head/baselines/baseline.schema.json \
-            --policy head/policies/cost-policy.json \
+            --policy base/policies/cost-policy.json \
             --output artifacts/baseline/validation.json
 
           python3 - <<'PY'
