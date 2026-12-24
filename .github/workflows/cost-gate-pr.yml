@@ -80,6 +80,13 @@ jobs:
       - name: Install Python validation dependencies
         run: python -m pip install -r head/requirements-test.txt
 
+      - name: Enforce approved cost-policy transition
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts/policy-governance
+          python3 head/scripts/policy_governance.py --base-policy base/policies/cost-policy.json --candidate-policy head/policies/cost-policy.json --approved-transitions base/policies/approved-policy-transitions.json --trusted-baseline base/baselines/dev.json --output artifacts/policy-governance/result.json
+
       - name: Set up Terraform
         uses: hashicorp/setup-terraform@v3
         with:
@@ -484,6 +491,7 @@ jobs:
           path: |
             artifacts/pr-comment.md
             artifacts/attribution/**
+            artifacts/policy-governance/**
           if-no-files-found: warn
           retention-days: 7
 
