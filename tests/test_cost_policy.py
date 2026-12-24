@@ -435,11 +435,17 @@ class CostPolicyCliTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             policy_path = root / "policy.json"
+            uncertainty_policy_path = root / "uncertainty-policy.json"
             report_path = root / "report.json"
             output_path = root / output
 
             policy_path.write_text(
                 json.dumps(policy),
+                encoding="utf-8",
+            )
+
+            uncertainty_policy_path.write_text(
+                json.dumps(make_uncertainty_policy()),
                 encoding="utf-8",
             )
 
@@ -460,6 +466,8 @@ class CostPolicyCliTests(unittest.TestCase):
                         str(policy_path),
                         "--report",
                         str(report_path),
+                        "--uncertainty-policy",
+                        str(uncertainty_policy_path),
                         "--environment",
                         "dev",
                         "--output",
@@ -505,11 +513,17 @@ class CostPolicyCliTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             policy_path = root / "policy.json"
+            uncertainty_policy_path = root / "uncertainty-policy.json"
             report_path = root / "report.json"
             output_path = root / "results/error.json"
 
             policy_path.write_text(
                 json.dumps(make_policy()),
+                encoding="utf-8",
+            )
+
+            uncertainty_policy_path.write_text(
+                json.dumps(make_uncertainty_policy()),
                 encoding="utf-8",
             )
 
@@ -530,6 +544,8 @@ class CostPolicyCliTests(unittest.TestCase):
                         str(policy_path),
                         "--report",
                         str(report_path),
+                        "--uncertainty-policy",
+                        str(uncertainty_policy_path),
                         "--environment",
                         "dev",
                         "--output",
