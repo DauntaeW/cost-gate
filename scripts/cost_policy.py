@@ -220,6 +220,20 @@ def validate_policy(policy: dict) -> None:
         policy.get("estimation"),
         "policy.estimation",
     )
+    require_exact_keys(
+        estimation,
+        {
+            "usage_assumptions_documentation_required",
+            "uncertainty_disclosure_required",
+        },
+        "policy.estimation",
+    )
+    for field in (
+        "usage_assumptions_documentation_required",
+        "uncertainty_disclosure_required",
+    ):
+        if not isinstance(estimation[field], bool):
+            raise PolicyError(f"policy.estimation.{field} must be a boolean")
 
 
 
@@ -405,7 +419,7 @@ def validate_uncertainty_policy(policy: dict) -> None:
         policy["uncertainty_policy_version"],
         "uncertainty_policy.uncertainty_policy_version",
     )
-    if not re.fullmatch(r"[0-9]+\\.[0-9]+\\.[0-9]+", version):
+    if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version):
         raise PolicyError("Invalid uncertainty policy semantic version")
     if policy["method"] != "usage_assumption_cost_ratio":
         raise PolicyError("Unsupported uncertainty measurement method")
