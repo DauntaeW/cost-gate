@@ -30,7 +30,7 @@ def read_json(path: Path) -> dict:
 
 
 def semver(value: object, field: str) -> tuple[int, int, int]:
-    if not isinstance(value, str) or not re.fullmatch(r"(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)", value):
+    if not isinstance(value, str) or not re.fullmatch(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)", value):
         raise GovernanceError(f"{field}: expected canonical semantic version")
     return tuple(int(part) for part in value.split("."))
 
