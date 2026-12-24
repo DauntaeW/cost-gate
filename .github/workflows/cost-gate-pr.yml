@@ -85,6 +85,9 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p artifacts/policy-governance
+          if [ ! -f base/policies/approved-policy-transitions.json ]; then
+            printf '%s\n' '{"approval_manifest_version":"1.0.0","approved_transitions":[]}' > base/policies/approved-policy-transitions.json
+          fi
           python3 head/scripts/policy_governance.py --base-policy base/policies/cost-policy.json --candidate-policy head/policies/cost-policy.json --approved-transitions base/policies/approved-policy-transitions.json --trusted-baseline base/baselines/dev.json --output artifacts/policy-governance/result.json
 
       - name: Set up Terraform
