@@ -66,6 +66,8 @@ def validate(policy: dict, metadata: dict, report: dict, environment: str, now: 
     if environment not in regions:
         raise IntegrityError(f"Unknown environment: {environment}")
 
+    if set(metadata) != {"metadata_version", "estimate_generated_at", "estimator", "pricing_region", "pricing_catalog", "source"}:
+        raise IntegrityError("Pricing metadata has missing or unexpected fields")
     if metadata.get("metadata_version") != "1.0.0":
         raise IntegrityError("Missing or unsupported pricing metadata version")
     generated = parse_timestamp(metadata.get("estimate_generated_at"))
@@ -78,6 +80,8 @@ def validate(policy: dict, metadata: dict, report: dict, environment: str, now: 
     if age > timedelta(hours=age_limit):
         raise IntegrityViolation(f"Estimate is stale: age exceeds {age_limit} hours")
 
+    if set(expected_estimator) != {"name", "version"}:
+        raise IntegrityError("Pricing policy estimator contract is malformed")
     report_estimator = report.get("estimator")
     if report_estimator != expected_estimator or metadata.get("estimator") != expected_estimator:
         raise IntegrityError("Estimator identity/version does not match approved Infracost version")
@@ -90,13 +94,13 @@ def validate(policy: dict, metadata: dict, report: dict, environment: str, now: 
         raise IntegrityViolation(f"Pricing region mismatch: expected {expected_region}, received {region}")
 
     catalog = metadata.get("pricing_catalog")
-    if not isinstance(catalog, dict) or catalog.get("timestamp") is not None or catalog.get("freshness") != "unverifiable":
+    if not isinstance(catalog, dict) or set(catalog) != {"timestamp", "freshness", "reason"} or catalog.get("timestamp") is not None or catalog.get("freshness") != "unverifiable":
         raise IntegrityError("Pricing catalog provenance is inconsistent or unsupported")
     if not isinstance(catalog.get("reason"), str) or not catalog["reason"].strip():
         raise IntegrityError("Pricing catalog unverifiable status requires an explanation")
 
     source = metadata.get("source")
-    if not isinstance(source, dict) or not isinstance(source.get("terraform_plan_format_version"), str) or not isinstance(source.get("terraform_version"), str):
+    if not isinstance(source, dict) or set(source) != {"terraform_plan_format_version", "terraform_version"} or not isinstance(source.get("terraform_plan_format_version"), str) or not isinstance(source.get("terraform_version"), str):
         raise IntegrityError("Terraform plan source metadata is incomplete")
 
     return {
