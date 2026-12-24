@@ -391,11 +391,11 @@ class CostPolicyTests(unittest.TestCase):
         policy = make_policy()
         report = make_report("20")
         resource = report["resources"][0]
-        resource["base_monthly_cost_usd"] = "15"
-        resource["usage_monthly_cost_usd"] = "5"
+        resource["base_monthly_cost_usd"] = "14"
+        resource["usage_monthly_cost_usd"] = "6"
         resource["monthly_cost_usd"] = "20"
-        resource["cost_components"][0]["base_monthly_cost_usd"] = "15"
-        resource["cost_components"][0]["usage_monthly_cost_usd"] = "5"
+        resource["cost_components"][0]["base_monthly_cost_usd"] = "14"
+        resource["cost_components"][0]["usage_monthly_cost_usd"] = "6"
         resource["cost_components"][0]["total_monthly_cost_usd"] = "20"
 
         result = evaluate_cost_policy(
