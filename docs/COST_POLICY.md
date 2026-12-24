@@ -167,3 +167,9 @@ The separately versioned `policies/estimation-uncertainty-policy.json` defines t
 The evaluator calculates aggregate resource `usage_monthly_cost_usd` divided by the reconciled total estimate. Exceeding the environment threshold produces DENY (`COST-ESTIMATION-001`). The result includes the measured amount, ratio, threshold, and affected resource count.
 
 This is a measurable usage-assumption exposure control, not a statistical confidence score. Unsupported pricing remains an evaluation error under the existing fail-closed contract. The evaluator records both the cost-policy version and uncertainty-policy version in its result.
+
+## 11. Pricing integrity policy
+
+The separately versioned `policies/pricing-integrity-policy.json` governs pricing provenance without changing the exact `cost-policy.json` bytes bound to trusted baselines. It pins the estimator identity/version, limits estimate age to 24 hours, and defines the expected AWS region for each environment.
+
+Cost Gate distinguishes the timestamp when an estimate was generated from the timestamp when the underlying AWS pricing catalog was updated. The current Infracost CLI JSON contract does not expose the latter, so results explicitly report catalog freshness as `unverifiable` with a warning. Unknown catalog freshness is not silently labelled fresh. Estimate age, estimator identity/version, and region are validated fail-closed.
