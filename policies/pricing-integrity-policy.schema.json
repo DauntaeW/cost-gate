@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://cost-gate.local/policies/pricing-integrity-policy.schema.json",
+  "title": "Cost Gate Pricing Integrity Policy",
+  "type": "object",
+  "required": ["pricing_integrity_policy_version", "estimator", "maximum_estimate_age_hours", "expected_region_by_environment", "pricing_catalog_timestamp_unavailable"],
+  "properties": {
+    "pricing_integrity_policy_version": {"type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"},
+    "estimator": {
+      "type": "object",
+      "required": ["name", "version"],
+      "properties": {"name": {"const": "infracost"}, "version": {"const": "2.23.0"}},
+      "additionalProperties": false
+    },
+    "maximum_estimate_age_hours": {"type": "integer", "minimum": 1, "maximum": 168},
+    "expected_region_by_environment": {
+      "type": "object",
+      "required": ["dev", "staging", "prod"],
+      "properties": {
+        "dev": {"type": "string", "pattern": "^[a-z]{2}(-gov)?-[a-z]+-[0-9]+$"},
+        "staging": {"type": "string", "pattern": "^[a-z]{2}(-gov)?-[a-z]+-[0-9]+$"},
+        "prod": {"type": "string", "pattern": "^[a-z]{2}(-gov)?-[a-z]+-[0-9]+$"}
+      },
+      "additionalProperties": false
+    },
+    "pricing_catalog_timestamp_unavailable": {"const": "warn"}
+  },
+  "additionalProperties": false
+}
