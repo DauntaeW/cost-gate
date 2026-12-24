@@ -44,11 +44,6 @@ def make_policy():
         "estimation": {
             "usage_assumptions_documentation_required": True,
             "uncertainty_disclosure_required": True,
-            "max_usage_assumption_ratio": {
-                "dev": 0.25,
-                "staging": 0.20,
-                "prod": 0.10,
-            },
         },
     }
 
@@ -101,6 +96,21 @@ def make_report(cost="20"):
         },
     }
 
+def make_uncertainty_policy():
+    return {
+        "uncertainty_policy_version": "1.0.0",
+        "method": "usage_assumption_cost_ratio",
+        "currency": "USD",
+        "cost_period": "monthly",
+        "max_usage_assumption_ratio": {
+            "dev": 0.25,
+            "staging": 0.20,
+            "prod": 0.10,
+        },
+        "unsupported_pricing": "deny",
+    }
+
+
 class CostPolicyTests(unittest.TestCase):
 
     def test_compliant_report_passes(self):
@@ -130,7 +140,7 @@ class CostPolicyTests(unittest.TestCase):
         policy = make_policy()
         report = make_report("60")
 
-        result = evaluate_cost_policy(policy, report, "dev")
+        result = evaluate_cost_policy(policy, report, "dev", make_uncertainty_policy())
 
         self.assertEqual(result["status"], "DENY")
         self.assertEqual(
@@ -213,7 +223,7 @@ class CostPolicyTests(unittest.TestCase):
         report["resources"][0]["is_supported"] = False
 
         with self.assertRaises(PolicyError):
-            evaluate_cost_policy(make_policy(), report, "dev")
+            evaluate_cost_policy(make_policy(), report, "dev", make_uncertainty_policy())
 
     def test_report_total_mismatch_is_error(self):
         report = make_report("20")
