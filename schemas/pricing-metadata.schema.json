@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://cost-gate.local/schemas/pricing-metadata.schema.json",
+  "title": "Cost Gate Pricing Metadata",
+  "type": "object",
+  "required": ["metadata_version", "estimate_generated_at", "estimator", "pricing_region", "pricing_catalog", "source"],
+  "properties": {
+    "metadata_version": {"const": "1.0.0"},
+    "estimate_generated_at": {"type": "string", "format": "date-time"},
+    "estimator": {
+      "type": "object",
+      "required": ["name", "version"],
+      "properties": {"name": {"const": "infracost"}, "version": {"const": "2.23.0"}},
+      "additionalProperties": false
+    },
+    "pricing_region": {"type": "string", "pattern": "^[a-z]{2}(-gov)?-[a-z]+-[0-9]+$"},
+    "pricing_catalog": {
+      "type": "object",
+      "required": ["timestamp", "freshness", "reason"],
+      "properties": {
+        "timestamp": {"type": "null"},
+        "freshness": {"const": "unverifiable"},
+        "reason": {"type": "string", "minLength": 1}
+      },
+      "additionalProperties": false
+    },
+    "source": {
+      "type": "object",
+      "required": ["terraform_plan_format_version", "terraform_version"],
+      "properties": {
+        "terraform_plan_format_version": {"type": "string", "minLength": 1},
+        "terraform_version": {"type": "string", "minLength": 1}
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
+}
