@@ -299,6 +299,12 @@ jobs:
               )
           )
 
+          pricing_integrity = json.loads(
+              (artifacts / "pricing-integrity/head.json").read_text(
+                  encoding="utf-8"
+              )
+          )
+
           attribution = json.loads(
               (artifacts / "attribution/proposed.json").read_text(encoding="utf-8")
           )
@@ -338,6 +344,14 @@ jobs:
               f"- Usage-assumption share: {Decimal(str(result.get('estimation_uncertainty', {}).get('usage_assumption_ratio', 0))) * 100:.2f}%",
               f"- Environment maximum: {Decimal(str(result.get('estimation_uncertainty', {}).get('maximum_usage_assumption_ratio', 0))) * 100:.2f}%",
               "- This ratio measures usage-based cost exposure; it is not a statistical confidence interval.",
+              "",
+              "### Pricing integrity",
+              "",
+              f"- Estimate freshness: `{pricing_integrity.get('estimate_freshness', 'unknown')}`",
+              f"- Estimate age: {pricing_integrity.get('estimate_age_seconds', 'unknown')} seconds",
+              f"- Pricing region: `{pricing_integrity.get('pricing_region', 'unknown')}`",
+              f"- Pricing catalog freshness: `{pricing_integrity.get('pricing_catalog_freshness', 'unknown')}`",
+              "- Catalog freshness is unverifiable because the Infracost JSON contract does not expose an authoritative AWS catalog update timestamp.",
               "",
               "### Proposed resource cost breakdown",
               "",
