@@ -44,6 +44,11 @@ def make_policy():
         "estimation": {
             "usage_assumptions_documentation_required": True,
             "uncertainty_disclosure_required": True,
+            "max_usage_assumption_ratio": {
+                "dev": 0.25,
+                "staging": 0.20,
+                "prod": 0.10,
+            },
         },
     }
 
@@ -344,6 +349,74 @@ class CostPolicyTests(unittest.TestCase):
 
         with self.assertRaises(PolicyError):
             evaluate_cost_policy(make_policy(), report, "dev")
+
+
+
+    def test_usage_assumption_ratio_within_limit_passes(self):
+        policy = make_policy()
+        report = make_report("20")
+        resource = report["resources"][0]
+        resource["base_monthly_cost_usd"] = "18"
+        resource["usage_monthly_cost_usd"] = "2"
+        resource["monthly_cost_usd"] = "20"
+        resource["cost_components"][0]["base_monthly_cost_usd"] = "18"
+        resource["cost_components"][0]["usage_monthly_cost_usd"] = "2"
+        resource["cost_components"][0]["total_monthly_cost_usd"] = "20"
+
+        result = evaluate_cost_policy(policy, report, "dev")
+
+        self.assertEqual(result["status"], "PASS")
+        self.assertEqual(
+            result["estimation_uncertainty"]["usage_assumption_ratio"],
+            "0.1",
+        )
+        self.assertEqual(
+            result["estimation_uncertainty"]["usage_assumption_cost_usd"],
+            "2",
+        )
+
+    def test_usage_assumption_ratio_over_limit_denies(self):
+        policy = make_policy()
+        report = make_report("20")
+        resource = report["resources"][0]
+        resource["base_monthly_cost_usd"] = "15"
+        resource["usage_monthly_cost_usd"] = "5"
+        resource["monthly_cost_usd"] = "20"
+        resource["cost_components"][0]["base_monthly_cost_usd"] = "15"
+        resource["cost_components"][0]["usage_monthly_cost_usd"] = "5"
+        resource["cost_components"][0]["total_monthly_cost_usd"] = "20"
+
+        result = evaluate_cost_policy(policy, report, "dev")
+
+        self.assertEqual(result["status"], "DENY")
+        self.assertIn(
+            "COST-ESTIMATION-001",
+            [item["policy_id"] for item in result["violations"]],
+        )
+
+    def test_zero_cost_report_has_zero_usage_assumption_ratio(self):
+        report = make_report("0")
+        resource = report["resources"][0]
+        resource["is_free"] = True
+        resource["base_monthly_cost_usd"] = "0"
+        resource["monthly_cost_usd"] = "0"
+        resource["cost_components"][0]["base_monthly_cost_usd"] = "0"
+        resource["cost_components"][0]["total_monthly_cost_usd"] = "0"
+
+        result = evaluate_cost_policy(make_policy(), report, "dev")
+
+        self.assertEqual(result["status"], "PASS")
+        self.assertEqual(
+            result["estimation_uncertainty"]["usage_assumption_ratio"],
+            "0",
+        )
+
+    def test_invalid_uncertainty_threshold_rejected(self):
+        policy = make_policy()
+        policy["estimation"]["max_usage_assumption_ratio"]["dev"] = 1.01
+
+        with self.assertRaisesRegex(PolicyError, "must be <= 1"):
+            evaluate_cost_policy(policy, make_report(), "dev")
 
 
 class CostPolicyCliTests(unittest.TestCase):
