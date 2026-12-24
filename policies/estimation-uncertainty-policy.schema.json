@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.com/schemas/estimation-uncertainty-policy.schema.json",
+  "title": "Estimation Uncertainty Policy",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "uncertainty_policy_version",
+    "method",
+    "currency",
+    "cost_period",
+    "max_usage_assumption_ratio",
+    "unsupported_pricing"
+  ],
+  "properties": {
+    "uncertainty_policy_version": {
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
+    },
+    "method": {
+      "const": "usage_assumption_cost_ratio"
+    },
+    "currency": {
+      "const": "USD"
+    },
+    "cost_period": {
+      "const": "monthly"
+    },
+    "max_usage_assumption_ratio": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "dev",
+        "staging",
+        "prod"
+      ],
+      "properties": {
+        "dev": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "staging": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "prod": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        }
+      }
+    },
+    "unsupported_pricing": {
+      "const": "deny"
+    }
+  }
+}

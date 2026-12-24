@@ -269,6 +269,28 @@ jobs:
               raise SystemExit(1)
 
           print("PASS: Cost policy conforms to its JSON Schema.")
+
+          uncertainty_schema = json.loads(
+              Path("policies/estimation-uncertainty-policy.schema.json").read_text(
+                  encoding="utf-8"
+              )
+          )
+          uncertainty_policy = json.loads(
+              Path("policies/estimation-uncertainty-policy.json").read_text(
+                  encoding="utf-8"
+              )
+          )
+          Draft202012Validator.check_schema(uncertainty_schema)
+          errors = sorted(
+              Draft202012Validator(uncertainty_schema).iter_errors(uncertainty_policy),
+              key=lambda error: list(error.absolute_path)
+          )
+          if errors:
+              for error in errors:
+                  location = ".".join(map(str, error.absolute_path))
+                  print(f"FAIL: uncertainty policy {location}: {error.message}")
+              raise SystemExit(1)
+          print("PASS: Estimation uncertainty policy conforms to its JSON Schema.")
           PY
 
       - name: Test Infracost report adapter
@@ -578,6 +600,7 @@ jobs:
                   "--policy", policy,
                   "--report", str(report),
                   "--environment", "dev",
+                  "--uncertainty-policy", "policies/estimation-uncertainty-policy.json",
                   "--output", str(output),
               ]
 

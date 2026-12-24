@@ -96,6 +96,21 @@ def make_report(cost="20"):
         },
     }
 
+def make_uncertainty_policy():
+    return {
+        "uncertainty_policy_version": "1.0.0",
+        "method": "usage_assumption_cost_ratio",
+        "currency": "USD",
+        "cost_period": "monthly",
+        "max_usage_assumption_ratio": {
+            "dev": 0.25,
+            "staging": 0.20,
+            "prod": 0.10,
+        },
+        "unsupported_pricing": "deny",
+    }
+
+
 class CostPolicyTests(unittest.TestCase):
 
     def test_compliant_report_passes(self):
@@ -125,7 +140,7 @@ class CostPolicyTests(unittest.TestCase):
         policy = make_policy()
         report = make_report("60")
 
-        result = evaluate_cost_policy(policy, report, "dev")
+        result = evaluate_cost_policy(policy, report, "dev", make_uncertainty_policy())
 
         self.assertEqual(result["status"], "DENY")
         self.assertEqual(
@@ -208,7 +223,7 @@ class CostPolicyTests(unittest.TestCase):
         report["resources"][0]["is_supported"] = False
 
         with self.assertRaises(PolicyError):
-            evaluate_cost_policy(make_policy(), report, "dev")
+            evaluate_cost_policy(make_policy(), report, "dev", make_uncertainty_policy())
 
     def test_report_total_mismatch_is_error(self):
         report = make_report("20")
@@ -346,17 +361,99 @@ class CostPolicyTests(unittest.TestCase):
             evaluate_cost_policy(make_policy(), report, "dev")
 
 
+
+    def test_usage_assumption_ratio_within_limit_passes(self):
+        policy = make_policy()
+        report = make_report("20")
+        resource = report["resources"][0]
+        resource["base_monthly_cost_usd"] = "18"
+        resource["usage_monthly_cost_usd"] = "2"
+        resource["monthly_cost_usd"] = "20"
+        resource["cost_components"][0]["base_monthly_cost_usd"] = "18"
+        resource["cost_components"][0]["usage_monthly_cost_usd"] = "2"
+        resource["cost_components"][0]["total_monthly_cost_usd"] = "20"
+
+        result = evaluate_cost_policy(
+            policy, report, "dev", make_uncertainty_policy()
+        )
+
+        self.assertEqual(result["status"], "PASS")
+        self.assertEqual(
+            result["estimation_uncertainty"]["usage_assumption_ratio"],
+            "0.1",
+        )
+        self.assertEqual(
+            result["estimation_uncertainty"]["usage_assumption_cost_usd"],
+            "2",
+        )
+
+    def test_usage_assumption_ratio_over_limit_denies(self):
+        policy = make_policy()
+        report = make_report("20")
+        resource = report["resources"][0]
+        resource["base_monthly_cost_usd"] = "14"
+        resource["usage_monthly_cost_usd"] = "6"
+        resource["monthly_cost_usd"] = "20"
+        resource["cost_components"][0]["base_monthly_cost_usd"] = "14"
+        resource["cost_components"][0]["usage_monthly_cost_usd"] = "6"
+        resource["cost_components"][0]["total_monthly_cost_usd"] = "20"
+
+        result = evaluate_cost_policy(
+            policy, report, "dev", make_uncertainty_policy()
+        )
+
+        self.assertEqual(result["status"], "DENY")
+        self.assertIn(
+            "COST-ESTIMATION-001",
+            [item["policy_id"] for item in result["violations"]],
+        )
+
+    def test_zero_cost_report_has_zero_usage_assumption_ratio(self):
+        report = make_report("0")
+        resource = report["resources"][0]
+        resource["is_free"] = True
+        resource["base_monthly_cost_usd"] = "0"
+        resource["monthly_cost_usd"] = "0"
+        resource["cost_components"][0]["base_monthly_cost_usd"] = "0"
+        resource["cost_components"][0]["total_monthly_cost_usd"] = "0"
+
+        result = evaluate_cost_policy(
+            make_policy(), report, "dev", make_uncertainty_policy()
+        )
+
+        self.assertEqual(result["status"], "PASS")
+        self.assertEqual(
+            result["estimation_uncertainty"]["usage_assumption_ratio"],
+            "0",
+        )
+
+    def test_invalid_uncertainty_threshold_rejected(self):
+        uncertainty = make_uncertainty_policy()
+        uncertainty["max_usage_assumption_ratio"]["dev"] = 1.01
+
+        with self.assertRaisesRegex(PolicyError, "must be <= 1"):
+            evaluate_cost_policy(
+                make_policy(), make_report(), "dev", uncertainty
+            )
+
+
 class CostPolicyCliTests(unittest.TestCase):
 
     def run_cli(self, policy, report, output):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             policy_path = root / "policy.json"
+            uncertainty_policy_path = root / "uncertainty-policy.json"
             report_path = root / "report.json"
             output_path = root / output
 
             policy_path.write_text(
                 json.dumps(policy),
+                encoding="utf-8",
+            )
+
+            uncertainty_policy_path.write_text(
+                json.dumps(make_uncertainty_policy()),
                 encoding="utf-8",
             )
 
@@ -377,6 +474,8 @@ class CostPolicyCliTests(unittest.TestCase):
                         str(policy_path),
                         "--report",
                         str(report_path),
+                        "--uncertainty-policy",
+                        str(uncertainty_policy_path),
                         "--environment",
                         "dev",
                         "--output",
@@ -422,11 +521,17 @@ class CostPolicyCliTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             policy_path = root / "policy.json"
+            uncertainty_policy_path = root / "uncertainty-policy.json"
             report_path = root / "report.json"
             output_path = root / "results/error.json"
 
             policy_path.write_text(
                 json.dumps(make_policy()),
+                encoding="utf-8",
+            )
+
+            uncertainty_policy_path.write_text(
+                json.dumps(make_uncertainty_policy()),
                 encoding="utf-8",
             )
 
@@ -447,6 +552,8 @@ class CostPolicyCliTests(unittest.TestCase):
                         str(policy_path),
                         "--report",
                         str(report_path),
+                        "--uncertainty-policy",
+                        str(uncertainty_policy_path),
                         "--environment",
                         "dev",
                         "--output",

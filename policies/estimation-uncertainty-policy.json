@@ -1,0 +1,12 @@
+{
+  "uncertainty_policy_version": "1.0.0",
+  "method": "usage_assumption_cost_ratio",
+  "currency": "USD",
+  "cost_period": "monthly",
+  "max_usage_assumption_ratio": {
+    "dev": 0.25,
+    "staging": 0.2,
+    "prod": 0.1
+  },
+  "unsupported_pricing": "deny"
+}

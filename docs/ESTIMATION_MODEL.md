@@ -179,3 +179,27 @@ The normalization report contract is version 1.0.0.
 Changes to the estimator, output schema, normalization behavior, or usage assumptions must be reviewed and validated through CI.
 
 Estimator upgrades must rerun the fixture and reconciliation tests before adoption.
+
+## 11. Measurable Estimation Uncertainty Controls
+
+Cost Gate does not assign a statistical confidence percentage to Infracost estimates. The estimator does not provide a statistical confidence interval, and Cost Gate must not invent one.
+
+Phase 6A measures the share of total estimated monthly cost represented by usage-based cost components:
+
+`usage_assumption_ratio = aggregate_usage_monthly_cost / total_monthly_cost`
+
+This is an exposure indicator, not a probability that the estimate is accurate.
+
+The separately versioned `policies/estimation-uncertainty-policy.json` configures the maximum ratio independently for each environment. It is deliberately separate from `policies/cost-policy.json`, whose exact bytes are SHA-256-bound to trusted baseline snapshots.
+
+| Environment | Maximum usage-assumption ratio |
+|---|---:|
+| dev | 25% |
+| staging | 20% |
+| prod | 10% |
+
+A ratio greater than the configured maximum produces DENY with policy ID `COST-ESTIMATION-001`. Equality is permitted. A zero-cost report has a ratio of zero only when aggregate usage cost is also zero; inconsistent values are rejected.
+
+The evaluation result records the aggregate usage-assumption cost, total estimate, measured ratio, configured maximum, number of resources with non-zero usage costs, and pricing completeness. Unsupported or unpriced resources remain fail-closed through existing normalized-report validation and cannot be treated as zero-cost resources.
+
+The ratio uses the normalized report's `usage_monthly_cost_usd` field. It therefore measures usage-based cost components represented in the Infracost report; it does not measure omitted consumption, unknown data-transfer patterns, discounts, utilization uncertainty, or costs outside the scanned Terraform inventory. Those limitations remain explicit.

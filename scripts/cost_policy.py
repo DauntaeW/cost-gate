@@ -220,7 +220,6 @@ def validate_policy(policy: dict) -> None:
         policy.get("estimation"),
         "policy.estimation",
     )
-
     require_exact_keys(
         estimation,
         {
@@ -229,13 +228,13 @@ def validate_policy(policy: dict) -> None:
         },
         "policy.estimation",
     )
-
     for field in (
         "usage_assumptions_documentation_required",
         "uncertainty_disclosure_required",
     ):
         if not isinstance(estimation[field], bool):
-            raise PolicyError(f"estimation.{field} must be a boolean")
+            raise PolicyError(f"policy.estimation.{field} must be a boolean")
+
 
 
 def validate_report(report: dict, environment: str) -> tuple[list, Decimal]:
@@ -403,12 +402,53 @@ def validate_report(report: dict, environment: str) -> tuple[list, Decimal]:
     return resources, declared_total
 
 
+def validate_uncertainty_policy(policy: dict) -> None:
+    require_exact_keys(
+        policy,
+        {
+            "uncertainty_policy_version",
+            "method",
+            "currency",
+            "cost_period",
+            "max_usage_assumption_ratio",
+            "unsupported_pricing",
+        },
+        "uncertainty_policy",
+    )
+    version = require_string(
+        policy["uncertainty_policy_version"],
+        "uncertainty_policy.uncertainty_policy_version",
+    )
+    if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version):
+        raise PolicyError("Invalid uncertainty policy semantic version")
+    if policy["method"] != "usage_assumption_cost_ratio":
+        raise PolicyError("Unsupported uncertainty measurement method")
+    if policy["currency"] != "USD" or policy["cost_period"] != "monthly":
+        raise PolicyError("Uncertainty policy must use USD/monthly")
+    if policy["unsupported_pricing"] != "deny":
+        raise PolicyError("Unsupported pricing must use fail-closed deny")
+    ratios = require_object(
+        policy["max_usage_assumption_ratio"],
+        "uncertainty_policy.max_usage_assumption_ratio",
+    )
+    require_exact_keys(
+        ratios, {"dev", "staging", "prod"},
+        "uncertainty_policy.max_usage_assumption_ratio",
+    )
+    for env, value in ratios.items():
+        if parse_cost(value, f"uncertainty_policy.{env}") > 1:
+            raise PolicyError("Uncertainty ratios must be <= 1")
+
+
 def evaluate_cost_policy(
     policy: dict,
     report: dict,
     environment: str,
+    uncertainty_policy: dict | None = None,
 ) -> dict:
     validate_policy(policy)
+    if uncertainty_policy is not None:
+        validate_uncertainty_policy(uncertainty_policy)
 
     if environment not in policy["environments"]:
         raise PolicyError(f"Unknown target environment: {environment}")
@@ -432,6 +472,54 @@ def evaluate_cost_policy(
     allowed_environments = policy["attribution"]["environment_tag_values"]
 
     violations = []
+    usage_assumption_cost = sum(
+        (
+            parse_cost(
+                resource["usage_monthly_cost_usd"],
+                f"{resource['address']}.usage_monthly_cost_usd",
+            )
+            for resource in resources
+        ),
+        Decimal("0"),
+    )
+    if usage_assumption_cost > total:
+        raise PolicyError(
+            "Aggregate usage-based cost exceeds total estimated cost"
+        )
+    usage_assumption_ratio = (
+        usage_assumption_cost / total if total > 0 else Decimal("0")
+    )
+    maximum_usage_assumption_ratio = (
+        parse_cost(
+            uncertainty_policy["max_usage_assumption_ratio"][environment],
+            f"uncertainty_policy.max_usage_assumption_ratio.{environment}",
+        )
+        if uncertainty_policy is not None else Decimal("1")
+    )
+    usage_assumption_resource_count = sum(
+        1 for resource in resources
+        if parse_cost(
+            resource["usage_monthly_cost_usd"],
+            f"{resource['address']}.usage_monthly_cost_usd",
+        ) > 0
+    )
+
+    if (
+        uncertainty_policy is not None
+        and usage_assumption_ratio > maximum_usage_assumption_ratio
+    ):
+        violations.append({
+            "policy_id": "COST-ESTIMATION-001",
+            "environment": environment,
+            "observed_ratio": str(usage_assumption_ratio),
+            "configured_maximum_ratio": str(maximum_usage_assumption_ratio),
+            "usage_assumption_cost_usd": str(usage_assumption_cost),
+            "total_estimated_cost_usd": str(total),
+            "message": (
+                "Usage-assumption costs exceed the configured share "
+                "of the total estimate."
+            ),
+        })
 
     if total > budget:
         violations.append({
@@ -518,10 +606,30 @@ def evaluate_cost_policy(
     return {
         "evaluation_version": "1.0.0",
         "policy_version": policy["policy_version"],
+        "uncertainty_policy_version": (
+            uncertainty_policy["uncertainty_policy_version"]
+            if uncertainty_policy is not None else None
+        ),
         "environment": environment,
         "currency": "USD",
         "cost_period": "monthly",
         "status": "DENY" if violations else "PASS",
+        "estimation_uncertainty": {
+            "method": "usage_assumption_cost_ratio",
+            "usage_assumption_cost_usd": str(usage_assumption_cost),
+            "total_estimated_cost_usd": str(total),
+            "usage_assumption_ratio": str(usage_assumption_ratio),
+            "maximum_usage_assumption_ratio": str(maximum_usage_assumption_ratio),
+            "resources_with_usage_assumptions": usage_assumption_resource_count,
+            "resource_count": len(resources),
+            "unsupported_or_unpriced_resources": 0,
+            "pricing_completeness": "complete",
+            "interpretation": (
+                "Ratio measures the share of estimated cost represented "
+                "by usage-based components; it is not a statistical "
+                "confidence interval."
+            ),
+        },
         "summary": {
             "projected_monthly_cost_usd": str(total),
             "monthly_budget_usd": str(budget),
@@ -539,6 +647,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     parser.add_argument("--policy", required=True)
     parser.add_argument("--report", required=True)
+    parser.add_argument("--uncertainty-policy", required=True)
     parser.add_argument("--environment", required=True)
     parser.add_argument("--output", default="-")
 
@@ -551,11 +660,13 @@ def main() -> int:
     try:
         policy = load_json(Path(args.policy))
         report = load_json(Path(args.report))
+        uncertainty_policy = load_json(Path(args.uncertainty_policy))
 
         result = evaluate_cost_policy(
             policy,
             report,
             args.environment,
+            uncertainty_policy,
         )
 
         exit_code = 1 if result["status"] == "DENY" else 0

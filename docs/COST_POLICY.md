@@ -159,3 +159,11 @@ It does not:
 - Treat estimates as actual consumption.
 - Depend on Infracost Cloud trial-only policy features.
 
+
+## 10. Usage-Assumption Exposure Policy
+
+The separately versioned `policies/estimation-uncertainty-policy.json` defines the maximum share of total monthly estimated cost represented by usage-based components. Values are ratios from 0 through 1 and are configured independently for dev, staging, and prod. This separate contract preserves the exact cost-policy bytes used by baseline integrity validation.
+
+The evaluator calculates aggregate resource `usage_monthly_cost_usd` divided by the reconciled total estimate. Exceeding the environment threshold produces DENY (`COST-ESTIMATION-001`). The result includes the measured amount, ratio, threshold, and affected resource count.
+
+This is a measurable usage-assumption exposure control, not a statistical confidence score. Unsupported pricing remains an evaluation error under the existing fail-closed contract. The evaluator records both the cost-policy version and uncertainty-policy version in its result.
