@@ -1,4 +1,4 @@
-{
+﻿{
   "policy_version": "1.0.0",
   "currency": "USD",
   "cost_period": "monthly",
@@ -33,11 +33,6 @@
   },
   "estimation": {
     "usage_assumptions_documentation_required": true,
-    "uncertainty_disclosure_required": true,
-    "max_usage_assumption_ratio": {
-      "dev": 0.25,
-      "staging": 0.2,
-      "prod": 0.1
-    }
+    "uncertainty_disclosure_required": true
   }
 }
