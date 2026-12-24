@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import hashlib
 import re
 import sys
 from decimal import Decimal, InvalidOperation
@@ -445,6 +446,7 @@ def evaluate_cost_policy(
     report: dict,
     environment: str,
     uncertainty_policy: dict | None = None,
+    policy_sha256: str | None = None,
 ) -> dict:
     validate_policy(policy)
     if uncertainty_policy is not None:
@@ -606,6 +608,7 @@ def evaluate_cost_policy(
     return {
         "evaluation_version": "1.0.0",
         "policy_version": policy["policy_version"],
+        "policy_sha256": policy_sha256,
         "uncertainty_policy_version": (
             uncertainty_policy["uncertainty_policy_version"]
             if uncertainty_policy is not None else None
@@ -661,12 +664,14 @@ def main() -> int:
         policy = load_json(Path(args.policy))
         report = load_json(Path(args.report))
         uncertainty_policy = load_json(Path(args.uncertainty_policy))
+        policy_sha256 = hashlib.sha256(Path(args.policy).read_bytes()).hexdigest()
 
         result = evaluate_cost_policy(
             policy,
             report,
             args.environment,
             uncertainty_policy,
+            policy_sha256,
         )
 
         exit_code = 1 if result["status"] == "DENY" else 0

@@ -1,0 +1,71 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/DauntaeW/cost-gate/blob/main/policies/approved-policy-transitions.schema.json",
+  "title": "Cost Gate Approved Policy Transitions",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "approval_manifest_version",
+    "approved_transitions"
+  ],
+  "properties": {
+    "approval_manifest_version": {
+      "const": "1.0.0"
+    },
+    "approved_transitions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "from_version",
+          "from_sha256",
+          "to_version",
+          "to_sha256",
+          "approval_id",
+          "approved_by",
+          "approved_at",
+          "change_summary",
+          "weakening_approved"
+        ],
+        "properties": {
+          "from_version": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$"
+          },
+          "to_version": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$"
+          },
+          "from_sha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "to_sha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "approval_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "approved_by": {
+            "type": "string",
+            "minLength": 1
+          },
+          "approved_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "change_summary": {
+            "type": "string",
+            "minLength": 1
+          },
+          "weakening_approved": {
+            "type": "boolean"
+          }
+        }
+      }
+    }
+  }
+}
