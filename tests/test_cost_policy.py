@@ -373,7 +373,9 @@ class CostPolicyTests(unittest.TestCase):
         resource["cost_components"][0]["usage_monthly_cost_usd"] = "2"
         resource["cost_components"][0]["total_monthly_cost_usd"] = "20"
 
-        result = evaluate_cost_policy(policy, report, "dev")
+        result = evaluate_cost_policy(
+            policy, report, "dev", make_uncertainty_policy()
+        )
 
         self.assertEqual(result["status"], "PASS")
         self.assertEqual(
@@ -396,7 +398,9 @@ class CostPolicyTests(unittest.TestCase):
         resource["cost_components"][0]["usage_monthly_cost_usd"] = "5"
         resource["cost_components"][0]["total_monthly_cost_usd"] = "20"
 
-        result = evaluate_cost_policy(policy, report, "dev")
+        result = evaluate_cost_policy(
+            policy, report, "dev", make_uncertainty_policy()
+        )
 
         self.assertEqual(result["status"], "DENY")
         self.assertIn(
@@ -413,7 +417,9 @@ class CostPolicyTests(unittest.TestCase):
         resource["cost_components"][0]["base_monthly_cost_usd"] = "0"
         resource["cost_components"][0]["total_monthly_cost_usd"] = "0"
 
-        result = evaluate_cost_policy(make_policy(), report, "dev")
+        result = evaluate_cost_policy(
+            make_policy(), report, "dev", make_uncertainty_policy()
+        )
 
         self.assertEqual(result["status"], "PASS")
         self.assertEqual(
@@ -422,11 +428,13 @@ class CostPolicyTests(unittest.TestCase):
         )
 
     def test_invalid_uncertainty_threshold_rejected(self):
-        policy = make_policy()
-        policy["estimation"]["max_usage_assumption_ratio"]["dev"] = 1.01
+        uncertainty = make_uncertainty_policy()
+        uncertainty["max_usage_assumption_ratio"]["dev"] = 1.01
 
         with self.assertRaisesRegex(PolicyError, "must be <= 1"):
-            evaluate_cost_policy(policy, make_report(), "dev")
+            evaluate_cost_policy(
+                make_policy(), make_report(), "dev", uncertainty
+            )
 
 
 class CostPolicyCliTests(unittest.TestCase):
