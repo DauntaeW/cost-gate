@@ -179,6 +179,21 @@ jobs:
             --match-by address \
             --output artifacts/comparison/cost-delta.json
 
+      - name: Generate proposed cost attribution
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          mkdir -p artifacts/attribution
+
+          python3 head/scripts/cost_attribution.py \
+            --policy head/policies/cost-policy.json \
+            --report artifacts/normalized/head.json \
+            --output artifacts/attribution/proposed.json \
+            --markdown artifacts/attribution/proposed.md
+
+          echo "Proposed cost attribution generated and reconciled."
+
       - name: Validate trusted development baseline
         shell: bash
         run: |
@@ -265,6 +280,10 @@ jobs:
               )
           )
 
+          attribution = json.loads(
+              (artifacts / "attribution/proposed.json").read_text(encoding="utf-8")
+          )
+
           def money(value):
               return f"${Decimal(str(value)):,.2f}"
 
@@ -315,6 +334,25 @@ jobs:
                   )
           else:
               lines.append("| No resources | — | $0.00 |")
+
+          for dimension in ("environment", "owner", "project"):
+              lines.extend([
+                  "",
+                  f"### Cost by {dimension.title()}",
+                  "",
+                  f"| {dimension.title()} | Resources | Monthly cost |",
+                  "|---|---:|---:|",
+              ])
+              entries = attribution["dimensions"][dimension]
+              if entries:
+                  for item in entries:
+                      lines.append(
+                          f"| {markdown(item['name'])} "
+                          f"| {item['resource_count']} "
+                          f"| {money(item['monthly_cost_usd'])} |"
+                      )
+              else:
+                  lines.append("| No resources | 0 | $0.00 |")
 
           changes = comparison["changes"]
           changed_items = (
@@ -403,7 +441,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: cost-gate-pr-report
-          path: artifacts/pr-comment.md
+          path: |
+            artifacts/pr-comment.md
+            artifacts/attribution/**
           if-no-files-found: warn
           retention-days: 7
 
