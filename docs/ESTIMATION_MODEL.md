@@ -190,7 +190,7 @@ Phase 6A measures the share of total estimated monthly cost represented by usage
 
 This is an exposure indicator, not a probability that the estimate is accurate.
 
-The policy configures the maximum ratio independently for each environment:
+The separately versioned `policies/estimation-uncertainty-policy.json` configures the maximum ratio independently for each environment. It is deliberately separate from `policies/cost-policy.json`, whose exact bytes are SHA-256-bound to trusted baseline snapshots.
 
 | Environment | Maximum usage-assumption ratio |
 |---|---:|
