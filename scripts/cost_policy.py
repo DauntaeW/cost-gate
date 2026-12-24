@@ -226,6 +226,7 @@ def validate_policy(policy: dict) -> None:
         {
             "usage_assumptions_documentation_required",
             "uncertainty_disclosure_required",
+            "max_usage_assumption_ratio",
         },
         "policy.estimation",
     )
@@ -236,6 +237,25 @@ def validate_policy(policy: dict) -> None:
     ):
         if not isinstance(estimation[field], bool):
             raise PolicyError(f"estimation.{field} must be a boolean")
+
+    ratios = require_object(
+        estimation["max_usage_assumption_ratio"],
+        "estimation.max_usage_assumption_ratio",
+    )
+    require_exact_keys(
+        ratios,
+        {"dev", "staging", "prod"},
+        "estimation.max_usage_assumption_ratio",
+    )
+    for target_environment, ratio in ratios.items():
+        parsed_ratio = parse_cost(
+            ratio,
+            f"estimation.max_usage_assumption_ratio.{target_environment}",
+        )
+        if parsed_ratio > 1:
+            raise PolicyError(
+                "estimation.max_usage_assumption_ratio values must be <= 1"
+            )
 
 
 def validate_report(report: dict, environment: str) -> tuple[list, Decimal]:
@@ -432,6 +452,48 @@ def evaluate_cost_policy(
     allowed_environments = policy["attribution"]["environment_tag_values"]
 
     violations = []
+    usage_assumption_cost = sum(
+        (
+            parse_cost(
+                resource["usage_monthly_cost_usd"],
+                f"{resource['address']}.usage_monthly_cost_usd",
+            )
+            for resource in resources
+        ),
+        Decimal("0"),
+    )
+    if usage_assumption_cost > total:
+        raise PolicyError(
+            "Aggregate usage-based cost exceeds total estimated cost"
+        )
+    usage_assumption_ratio = (
+        usage_assumption_cost / total if total > 0 else Decimal("0")
+    )
+    maximum_usage_assumption_ratio = parse_cost(
+        policy["estimation"]["max_usage_assumption_ratio"][environment],
+        f"estimation.max_usage_assumption_ratio.{environment}",
+    )
+    usage_assumption_resource_count = sum(
+        1 for resource in resources
+        if parse_cost(
+            resource["usage_monthly_cost_usd"],
+            f"{resource['address']}.usage_monthly_cost_usd",
+        ) > 0
+    )
+
+    if usage_assumption_ratio > maximum_usage_assumption_ratio:
+        violations.append({
+            "policy_id": "COST-ESTIMATION-001",
+            "environment": environment,
+            "observed_ratio": str(usage_assumption_ratio),
+            "configured_maximum_ratio": str(maximum_usage_assumption_ratio),
+            "usage_assumption_cost_usd": str(usage_assumption_cost),
+            "total_estimated_cost_usd": str(total),
+            "message": (
+                "Usage-assumption costs exceed the configured share "
+                "of the total estimate."
+            ),
+        })
 
     if total > budget:
         violations.append({
@@ -522,6 +584,22 @@ def evaluate_cost_policy(
         "currency": "USD",
         "cost_period": "monthly",
         "status": "DENY" if violations else "PASS",
+        "estimation_uncertainty": {
+            "method": "usage_assumption_cost_ratio",
+            "usage_assumption_cost_usd": str(usage_assumption_cost),
+            "total_estimated_cost_usd": str(total),
+            "usage_assumption_ratio": str(usage_assumption_ratio),
+            "maximum_usage_assumption_ratio": str(maximum_usage_assumption_ratio),
+            "resources_with_usage_assumptions": usage_assumption_resource_count,
+            "resource_count": len(resources),
+            "unsupported_or_unpriced_resources": 0,
+            "pricing_completeness": "complete",
+            "interpretation": (
+                "Ratio measures the share of estimated cost represented "
+                "by usage-based components; it is not a statistical "
+                "confidence interval."
+            ),
+        },
         "summary": {
             "projected_monthly_cost_usd": str(total),
             "monthly_budget_usd": str(budget),
