@@ -578,6 +578,7 @@ jobs:
                   "--policy", policy,
                   "--report", str(report),
                   "--environment", "dev",
+                  "--uncertainty-policy", "policies/estimation-uncertainty-policy.json",
                   "--output", str(output),
               ]
 
