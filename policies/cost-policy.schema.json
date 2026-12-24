@@ -1,4 +1,4 @@
-{
+﻿{
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://example.com/schemas/cost-policy.schema.json",
   "title": "Cost Gate Policy",
@@ -83,8 +83,7 @@
       "additionalProperties": false,
       "required": [
         "usage_assumptions_documentation_required",
-        "uncertainty_disclosure_required",
-        "max_usage_assumption_ratio"
+        "uncertainty_disclosure_required"
       ],
       "properties": {
         "usage_assumptions_documentation_required": {
@@ -92,32 +91,6 @@
         },
         "uncertainty_disclosure_required": {
           "type": "boolean"
-        },
-        "max_usage_assumption_ratio": {
-          "type": "object",
-          "additionalProperties": false,
-          "required": [
-            "dev",
-            "staging",
-            "prod"
-          ],
-          "properties": {
-            "dev": {
-              "type": "number",
-              "minimum": 0,
-              "maximum": 1
-            },
-            "staging": {
-              "type": "number",
-              "minimum": 0,
-              "maximum": 1
-            },
-            "prod": {
-              "type": "number",
-              "minimum": 0,
-              "maximum": 1
-            }
-          }
         }
       }
     }
