@@ -179,6 +179,24 @@ jobs:
             --match-by address \
             --output artifacts/comparison/cost-delta.json
 
+      - name: Generate and enforce pricing integrity metadata
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts/pricing-metadata artifacts/pricing-integrity
+          for revision in base head; do
+            python3 head/scripts/pricing_metadata.py \
+              --plan "${RUNNER_TEMP}/${revision}.tfplan.json" \
+              --report "artifacts/normalized/${revision}.json" \
+              --output "artifacts/pricing-metadata/${revision}.json"
+            python3 head/scripts/pricing_integrity.py \
+              --policy head/policies/pricing-integrity-policy.json \
+              --metadata "artifacts/pricing-metadata/${revision}.json" \
+              --report "artifacts/normalized/${revision}.json" \
+              --environment dev \
+              --output "artifacts/pricing-integrity/${revision}.json"
+          done
+
       - name: Generate proposed cost attribution
         shell: bash
         run: |
