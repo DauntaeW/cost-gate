@@ -15,6 +15,10 @@ class IntegrityError(Exception):
     """Raised when pricing provenance cannot be trusted."""
 
 
+class IntegrityViolation(IntegrityError):
+    """Raised when verified metadata violates an enforced pricing policy."""
+
+
 def load(path: str) -> dict:
     try:
         value = json.loads(Path(path).read_text(encoding="utf-8"))
@@ -46,7 +50,7 @@ def validate(policy: dict, metadata: dict, report: dict, environment: str, now: 
     if set(policy) != required:
         raise IntegrityError("Pricing integrity policy has missing or unexpected fields")
     version = policy["pricing_integrity_policy_version"]
-    if not isinstance(version, str) or not re.fullmatch(r"[0-9]+\\.[0-9]+\\.[0-9]+", version):
+    if not isinstance(version, str) or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version):
         raise IntegrityError("Invalid pricing integrity policy semantic version")
     age_limit = policy["maximum_estimate_age_hours"]
     if isinstance(age_limit, bool) or not isinstance(age_limit, int) or not 1 <= age_limit <= 168:
@@ -72,7 +76,7 @@ def validate(policy: dict, metadata: dict, report: dict, environment: str, now: 
     if age < timedelta(minutes=-5):
         raise IntegrityError("Estimate timestamp is in the future beyond allowed clock skew")
     if age > timedelta(hours=age_limit):
-        raise IntegrityError(f"Estimate is stale: age exceeds {age_limit} hours")
+        raise IntegrityViolation(f"Estimate is stale: age exceeds {age_limit} hours")
 
     report_estimator = report.get("estimator")
     if report_estimator != expected_estimator or metadata.get("estimator") != expected_estimator:
@@ -83,7 +87,7 @@ def validate(policy: dict, metadata: dict, report: dict, environment: str, now: 
         raise IntegrityError("Pricing region is missing or malformed")
     expected_region = regions[environment]
     if region != expected_region:
-        raise IntegrityError(f"Pricing region mismatch: expected {expected_region}, received {region}")
+        raise IntegrityViolation(f"Pricing region mismatch: expected {expected_region}, received {region}")
 
     catalog = metadata.get("pricing_catalog")
     if not isinstance(catalog, dict) or catalog.get("timestamp") is not None or catalog.get("freshness") != "unverifiable":
@@ -121,6 +125,9 @@ def main() -> int:
     try:
         result = validate(load(args.policy), load(args.metadata), load(args.report), args.environment)
         code = 0
+    except IntegrityViolation as exc:
+        result = {"status": "DENY", "violations": [{"policy_id": "COST-PRICING-001", "message": str(exc)}]}
+        code = 1
     except (IntegrityError, OSError) as exc:
         result = {"status": "ERROR", "error": {"type": type(exc).__name__, "message": str(exc)}}
         code = 2
