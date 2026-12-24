@@ -1,7 +1,8 @@
 import unittest
 from datetime import datetime, timedelta, timezone
 
-from scripts.pricing_integrity import IntegrityError, validate
+from scripts.pricing_integrity import IntegrityError, IntegrityViolation, validate
+from scripts.pricing_metadata import MetadataError, build_metadata
 
 
 def policy():
@@ -38,7 +39,7 @@ class PricingIntegrityTests(unittest.TestCase):
         self.assertTrue(result["warnings"])
 
     def test_stale_metadata_rejected(self):
-        with self.assertRaisesRegex(IntegrityError, "stale"):
+        with self.assertRaisesRegex(IntegrityViolation, "stale"):
             validate(policy(), metadata(), report(), "dev", datetime(2026, 12, 26, 13, 0, tzinfo=timezone.utc))
 
     def test_missing_timestamp_rejected(self):
@@ -69,6 +70,46 @@ class PricingIntegrityTests(unittest.TestCase):
         with self.assertRaisesRegex(IntegrityError, "future"):
             validate(policy(), metadata(), report(), "dev", datetime(2026, 12, 24, 11, 0, tzinfo=timezone.utc))
 
+
+    def test_region_mismatch_is_a_policy_deny(self):
+        value = metadata()
+        value["pricing_region"] = "us-west-2"
+        with self.assertRaisesRegex(IntegrityViolation, "region mismatch"):
+            validate(policy(), value, report(), "dev", datetime(2026, 12, 24, 12, 5, tzinfo=timezone.utc))
+
+    def test_metadata_generator_extracts_explicit_provider_region(self):
+        plan = {
+            "format_version": "1.2",
+            "terraform_version": "1.15.8",
+            "configuration": {
+                "provider_config": {
+                    "aws": {"expressions": {"region": {"constant_value": "us-east-1"}}}
+                }
+            },
+        }
+        result = build_metadata(plan, report())
+        self.assertEqual(result["pricing_region"], "us-east-1")
+        self.assertEqual(result["pricing_catalog"]["freshness"], "unverifiable")
+        self.assertIsNone(result["pricing_catalog"]["timestamp"])
+
+    def test_metadata_generator_rejects_missing_provider_region(self):
+        plan = {"format_version": "1.2", "terraform_version": "1.15.8", "configuration": {"provider_config": {}}}
+        with self.assertRaisesRegex(MetadataError, "Unable to determine"):
+            build_metadata(plan, report())
+
+    def test_metadata_generator_rejects_ambiguous_regions(self):
+        plan = {
+            "format_version": "1.2",
+            "terraform_version": "1.15.8",
+            "configuration": {
+                "provider_config": {
+                    "aws": {"expressions": {"region": {"constant_value": "us-east-1"}}},
+                    "aws.secondary": {"expressions": {"region": {"constant_value": "us-west-2"}}},
+                }
+            },
+        }
+        with self.assertRaisesRegex(MetadataError, "ambiguous"):
+            build_metadata(plan, report())
 
 if __name__ == "__main__":
     unittest.main()
