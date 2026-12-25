@@ -248,5 +248,20 @@ class NormalizeDocumentTests(unittest.TestCase):
             normalize_document(document)
 
 
+
+    def test_excessively_large_cost_is_rejected(self):
+        component = make_component(base="1000000000000.01", usage="0")
+        resource = make_resource(components=[component])
+        with self.assertRaisesRegex(ReportError, "maximum supported USD amount"):
+            normalize_document(make_document([resource], total="1000000000000.01"))
+
+    def test_empty_and_non_string_tag_keys_or_values_are_rejected(self):
+        for tags in ({"": "value"}, {"Environment": ["dev"]}):
+            resource = make_resource(components=[make_component(base="5", usage="0")])
+            resource["tags"] = tags
+            with self.subTest(tags=tags), self.assertRaises(ReportError):
+                normalize_document(make_document([resource], total="5"))
+
+
 if __name__ == "__main__":
     unittest.main()
