@@ -46,8 +46,13 @@ def load_json(path: str) -> dict:
 
 def discover_plan_resources(plan: dict) -> tuple[dict[str, dict], str]:
     """Read proposed managed resources from planned_values, including child modules."""
+    plan = _object(plan, "Terraform plan")
+    if not plan:
+        raise ReconciliationError("Terraform plan is empty")
     planned_values = _object(plan.get("planned_values"), "planned_values")
     root = _object(planned_values.get("root_module"), "planned_values.root_module")
+    if "resources" not in root:
+        raise ReconciliationError("planned_values.root_module.resources is missing")
     resources: dict[str, dict] = {}
 
     def visit(module: dict, label: str) -> None:
@@ -77,7 +82,7 @@ def discover_plan_resources(plan: dict) -> tuple[dict[str, dict], str]:
 
     # Validate lifecycle metadata where Terraform provides it. Delete-only resources
     # must not appear in the proposed inventory; replacements remain proposed.
-    changes = _list(plan.get("resource_changes", []), "resource_changes")
+    changes = _list(plan.get("resource_changes"), "resource_changes")
     seen_changes: set[str] = set()
     for index, raw in enumerate(changes):
         change = _object(raw, f"resource_changes[{index}]")
@@ -108,9 +113,9 @@ def discover_plan_resources(plan: dict) -> tuple[dict[str, dict], str]:
 
 
 def discover_region(plan: dict) -> str:
-    configuration = _object(plan.get("configuration", {}), "configuration")
+    configuration = _object(plan.get("configuration"), "configuration")
     provider_config = _object(
-        configuration.get("provider_config", {}),
+        configuration.get("provider_config"),
         "configuration.provider_config",
     )
     regions: set[str] = set()
