@@ -8,7 +8,11 @@ def make_plan(resources=None, changes=None, region="us-east-1"):
         {"address": "aws_instance.app", "mode": "managed", "type": "aws_instance", "values": {}}
     ]
     changes = changes if changes is not None else [
-        {"address": item["address"], "mode": "managed", "change": {"actions": ["no-op"]}}
+        {
+            "address": item["address"],
+            "mode": item.get("mode", "managed"),
+            "change": {"actions": ["no-op"]},
+        }
         for item in resources
     ]
     return {
