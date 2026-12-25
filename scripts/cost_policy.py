@@ -432,8 +432,12 @@ def validate_report(report: dict, environment: str) -> tuple[list, Decimal]:
                 )
             for field_name in ("component_path", "name", "unit"):
                 require_string(component[field_name], f"{component_field}.{field_name}")
-            if not isinstance(component["usage_based"], bool):
-                raise PolicyError(f"{component_field}.usage_based must be a boolean")
+            if component["usage_based"] is not None and not isinstance(
+                component["usage_based"], bool
+            ):
+                raise PolicyError(
+                    f"{component_field}.usage_based must be a boolean or null"
+                )
             parse_cost(component["price"], f"{component_field}.price")
             parse_cost(component["quantity"], f"{component_field}.quantity")
             component_base = parse_cost(
