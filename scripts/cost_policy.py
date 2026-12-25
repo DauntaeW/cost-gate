@@ -249,6 +249,11 @@ def validate_policy(policy: dict) -> None:
 
 def validate_report(report: dict, environment: str) -> tuple[list, Decimal]:
     report = require_object(report, "normalized report")
+    require_exact_keys(
+        report,
+        {"report_version", "currency", "estimator", "summary", "resources"},
+        "normalized report",
+    )
 
     if report.get("report_version") != "1.0.0":
         raise PolicyError("Unsupported normalized report version")
@@ -267,6 +272,17 @@ def validate_report(report: dict, environment: str) -> tuple[list, Decimal]:
     )
 
     summary = require_object(report.get("summary"), "report.summary")
+    require_exact_keys(
+        summary,
+        {
+            "resource_count",
+            "costed_resource_count",
+            "total_monthly_cost_usd",
+            "resource_total_monthly_cost_usd",
+            "reconciled",
+        },
+        "report.summary",
+    )
 
     if summary.get("reconciled") is not True:
         raise PolicyError("Normalized report is not reconciled")
@@ -316,6 +332,15 @@ def validate_report(report: dict, environment: str) -> tuple[list, Decimal]:
         field = f"report.resources[{index}]"
 
         resource = require_object(resource, field)
+        require_exact_keys(
+            resource,
+            {
+                "resource_id", "address", "type", "tags", "is_supported",
+                "is_free", "unsupported_pricing", "base_monthly_cost_usd",
+                "usage_monthly_cost_usd", "monthly_cost_usd", "cost_components",
+            },
+            field,
+        )
 
         resource_id = require_string(
             resource.get("resource_id"),
