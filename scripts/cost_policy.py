@@ -14,6 +14,10 @@ from pathlib import Path
 from typing import Any
 
 
+MAX_MONTHLY_COST_USD = Decimal("1000000000000")
+SEMVER_PATTERN = r"(?:0|[1-9][0-9]*)\\.(?:0|[1-9][0-9]*)\\.(?:0|[1-9][0-9]*)"
+
+
 class PolicyError(Exception):
     """Raised when policy evaluation cannot be trusted."""
 
@@ -31,6 +35,11 @@ def parse_cost(value: Any, field: str) -> Decimal:
 
     if not result.is_finite() or result < 0:
         raise PolicyError(f"{field}: value must be finite and non-negative")
+    if result > MAX_MONTHLY_COST_USD:
+        raise PolicyError(
+            f"{field}: value exceeds the maximum supported USD amount "
+            f"({MAX_MONTHLY_COST_USD})"
+        )
 
     return result
 
@@ -301,6 +310,7 @@ def validate_report(report: dict, environment: str) -> tuple[list, Decimal]:
     calculated_total = Decimal("0")
     calculated_costed_count = 0
     seen_ids = set()
+    seen_addresses = set()
 
     for index, resource in enumerate(resources):
         field = f"report.resources[{index}]"
@@ -321,6 +331,10 @@ def validate_report(report: dict, environment: str) -> tuple[list, Decimal]:
             resource.get("address"),
             f"{field}.address",
         )
+
+        if address in seen_addresses:
+            raise PolicyError(f"Duplicate resource address: {address}")
+        seen_addresses.add(address)
 
         require_string(resource.get("type"), f"{field}.type")
 
@@ -377,9 +391,13 @@ def validate_report(report: dict, environment: str) -> tuple[list, Decimal]:
         )
 
         for key, value in tags.items():
-            if not isinstance(key, str) or not isinstance(value, str):
+            if (
+                not isinstance(key, str)
+                or not key.strip()
+                or not isinstance(value, str)
+            ):
                 raise PolicyError(
-                    f"{address}: tag keys and values must be strings"
+                    f"{address}: tag keys must be non-empty strings and values must be strings"
                 )
 
         calculated_total += monthly_cost
