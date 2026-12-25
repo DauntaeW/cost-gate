@@ -15,6 +15,7 @@ from typing import Any
 
 REPORT_VERSION = "1.0.0"
 DEFAULT_ESTIMATOR_VERSION = "2.23.0"
+MAX_MONTHLY_COST_USD = Decimal("1000000000000")
 
 NUMERIC_PATTERN = re.compile(r"^(?:0|[1-9][0-9]*)(?:\.[0-9]+)?$")
 
@@ -40,6 +41,11 @@ def decimal_value(value: Any, field: str) -> Decimal:
 
     if not result.is_finite() or result < 0:
         raise ReportError(f"{field}: value must be finite and non-negative")
+    if result > MAX_MONTHLY_COST_USD:
+        raise ReportError(
+            f"{field}: value exceeds the maximum supported USD amount "
+            f"({MAX_MONTHLY_COST_USD})"
+        )
 
     return result
 
