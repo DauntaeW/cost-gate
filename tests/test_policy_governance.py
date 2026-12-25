@@ -106,5 +106,30 @@ class PolicyGovernanceTests(unittest.TestCase):
         self.assertEqual(result["approval_id"], "POLICY-APPROVAL-001")
 
 
+
+    def test_noncanonical_semver_is_rejected(self):
+        for version in ("01.0.0", "1.00.0", "1.0.00", "v1.0.0"):
+            candidate = json.loads(json.dumps(BASE))
+            candidate["policy_version"] = version
+            with self.subTest(version=version), self.assertRaisesRegex(GovernanceError, "canonical semantic version"):
+                self.run_candidate(candidate)
+
+    def test_malformed_transition_hash_is_not_accepted(self):
+        candidate = json.loads(json.dumps(BASE))
+        candidate["policy_version"] = "1.1.0"
+        candidate["environments"]["dev"]["monthly_budget_usd"] = 90
+        approval = self.approval_for(candidate)
+        approval["from_sha256"] = "not-a-sha256"
+        with self.assertRaisesRegex(GovernanceError, "no pre-approved"):
+            self.run_candidate(candidate, approval)
+
+    def test_excessive_policy_amount_is_rejected(self):
+        candidate = json.loads(json.dumps(BASE))
+        candidate["policy_version"] = "1.1.0"
+        candidate["environments"]["dev"]["monthly_budget_usd"] = "1000000000000.01"
+        with self.assertRaisesRegex(GovernanceError, "maximum supported"):
+            self.run_candidate(candidate)
+
+
 if __name__ == "__main__":
     unittest.main()
