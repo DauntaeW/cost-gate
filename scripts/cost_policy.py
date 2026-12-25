@@ -15,7 +15,7 @@ from typing import Any
 
 
 MAX_MONTHLY_COST_USD = Decimal("1000000000000")
-SEMVER_PATTERN = r"(?:0|[1-9][0-9]*)\\.(?:0|[1-9][0-9]*)\\.(?:0|[1-9][0-9]*)"
+SEMVER_PATTERN = r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)"
 
 
 class PolicyError(Exception):
