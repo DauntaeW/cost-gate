@@ -207,6 +207,20 @@ jobs:
               --output "artifacts/pricing-integrity/${revision}.json"
           done
 
+      - name: Reconcile Terraform plans with Infracost estimates
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts/plan-cost-reconciliation
+          for revision in base head; do
+            python3 head/scripts/plan_cost_reconciliation.py \
+              --plan "${RUNNER_TEMP}/${revision}.tfplan.json" \
+              --report "artifacts/normalized/${revision}.json" \
+              --pricing-metadata "artifacts/pricing-metadata/${revision}.json" \
+              --expected-region us-east-1 \
+              --output "artifacts/plan-cost-reconciliation/${revision}.json"
+          done
+
       - name: Generate proposed cost attribution
         shell: bash
         run: |
@@ -495,6 +509,7 @@ jobs:
             artifacts/pr-comment.md
             artifacts/attribution/**
             artifacts/policy-governance/**
+            artifacts/plan-cost-reconciliation/**
           if-no-files-found: warn
           retention-days: 7
 
