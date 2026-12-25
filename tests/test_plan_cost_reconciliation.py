@@ -137,5 +137,36 @@ class ReconciliationTests(unittest.TestCase):
             reconcile(plan, make_report())
 
 
+
+    def test_missing_plan_resource_array_is_error(self):
+        plan = make_plan()
+        del plan["planned_values"]["root_module"]["resources"]
+        with self.assertRaisesRegex(ReconciliationError, "resources is missing"):
+            reconcile(plan, make_report())
+
+    def test_missing_resource_changes_array_is_error(self):
+        plan = make_plan()
+        del plan["resource_changes"]
+        with self.assertRaisesRegex(ReconciliationError, "resource_changes"):
+            reconcile(plan, make_report())
+
+    def test_missing_provider_configuration_is_error(self):
+        plan = make_plan()
+        del plan["configuration"]
+        with self.assertRaisesRegex(ReconciliationError, "configuration"):
+            reconcile(plan, make_report())
+
+    def test_invalid_region_is_error(self):
+        plan = make_plan(region="not-a-region")
+        with self.assertRaisesRegex(ReconciliationError, "Invalid AWS region"):
+            reconcile(plan, make_report())
+
+    def test_duplicate_resource_change_address_is_error(self):
+        plan = make_plan()
+        plan["resource_changes"].append(dict(plan["resource_changes"][0]))
+        with self.assertRaisesRegex(ReconciliationError, "Duplicate Terraform resource change"):
+            reconcile(plan, make_report())
+
+
 if __name__ == "__main__":
     unittest.main()
