@@ -235,11 +235,9 @@ class CostPolicyTests(unittest.TestCase):
     def test_budget_equality_is_allowed(self):
         report = make_report("50")
 
-        second_resource = dict(report["resources"][0])
+        second_resource = json.loads(json.dumps(report["resources"][0]))
         second_resource["resource_id"] = "project|aws_instance.second"
         second_resource["address"] = "aws_instance.second"
-        second_resource["cost_components"][0]["resource_address"] = "aws_instance.second"
-        second_resource["cost_components"][0]["component_path"] = "aws_instance.second.cost_components[0]"
         second_resource["cost_components"][0]["resource_address"] = "aws_instance.second"
         second_resource["cost_components"][0]["component_path"] = "aws_instance.second.cost_components[0]"
 
