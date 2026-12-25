@@ -582,5 +582,44 @@ class CostPolicyCliTests(unittest.TestCase):
             self.assertEqual(stdout.getvalue(), "")
             self.assertEqual(stderr.getvalue(), "")
 
+
+    def test_negative_infinite_nan_and_oversized_costs_are_rejected(self):
+        from scripts.cost_policy import parse_cost
+        for value in ("-0.01", "Infinity", "NaN", "1e999", "1000000000000.01"):
+            with self.subTest(value=value), self.assertRaises(PolicyError):
+                parse_cost(value, "adversarial_cost")
+
+    def test_duplicate_resource_address_is_rejected_even_with_distinct_ids(self):
+        report = make_report()
+        duplicate = json.loads(json.dumps(report["resources"][0]))
+        duplicate["resource_id"] = "different-project|aws_instance.example"
+        report["resources"].append(duplicate)
+        report["summary"]["resource_count"] = 2
+        report["summary"]["costed_resource_count"] = 2
+        report["summary"]["total_monthly_cost_usd"] = "40"
+        report["summary"]["resource_total_monthly_cost_usd"] = "40"
+        with self.assertRaisesRegex(PolicyError, "Duplicate resource address"):
+            evaluate_cost_policy(make_policy(), report, "dev")
+
+    def test_empty_tag_key_is_rejected(self):
+        report = make_report()
+        report["resources"][0]["tags"][""] = "unexpected"
+        with self.assertRaisesRegex(PolicyError, "tag keys"):
+            evaluate_cost_policy(make_policy(), report, "dev")
+
+    def test_noncanonical_policy_semver_is_rejected(self):
+        for version in ("01.0.0", "1.00.0", "1.0.00", "1.0", "v1.0.0"):
+            policy = make_policy()
+            policy["policy_version"] = version
+            with self.subTest(version=version), self.assertRaisesRegex(PolicyError, "semantic version"):
+                evaluate_cost_policy(policy, make_report(), "dev")
+
+    def test_unexpected_normalized_report_field_is_rejected(self):
+        report = make_report()
+        report["unexpected"] = "must not be silently accepted"
+        with self.assertRaisesRegex(PolicyError, "unexpected fields"):
+            evaluate_cost_policy(make_policy(), report, "dev")
+
+
 if __name__ == "__main__":
     unittest.main()
