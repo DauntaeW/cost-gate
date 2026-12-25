@@ -13,6 +13,9 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 
+MAX_POLICY_AMOUNT = Decimal("1000000000000")
+
+
 class GovernanceError(Exception):
     """Raised when a policy transition cannot be trusted."""
 
@@ -51,6 +54,8 @@ def _decimal(value: object, field: str) -> Decimal:
         raise GovernanceError(f"{field}: invalid monetary value") from exc
     if not result.is_finite() or result < 0:
         raise GovernanceError(f"{field}: expected finite non-negative value")
+    if result > MAX_POLICY_AMOUNT:
+        raise GovernanceError(f"{field}: exceeds maximum supported monetary value")
     return result
 
 
