@@ -183,7 +183,7 @@ def normalize_resource(resource: Any, project_id: str) -> dict:
         raise ReportError(f"{address}.tags: expected an object")
 
     for key, value in tags.items():
-        if not isinstance(key, str) or not isinstance(value, str):
+        if not isinstance(key, str) or not key.strip() or not isinstance(value, str):
             raise ReportError(
                 f"{address}.tags: tag keys and values must be strings"
             )
