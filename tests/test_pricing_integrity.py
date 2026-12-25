@@ -111,5 +111,25 @@ class PricingIntegrityTests(unittest.TestCase):
         with self.assertRaisesRegex(MetadataError, "ambiguous"):
             build_metadata(plan, report())
 
+
+    def test_unexpected_pricing_metadata_field_is_rejected(self):
+        value = metadata()
+        value["unexpected"] = "tampered"
+        with self.assertRaisesRegex(IntegrityError, "missing or unexpected"):
+            validate(policy(), value, report(), "dev", datetime(2026, 12, 24, 12, 5, tzinfo=timezone.utc))
+
+    def test_malformed_region_is_rejected(self):
+        value = metadata()
+        value["pricing_region"] = "us-east-1; DROP"
+        with self.assertRaisesRegex(IntegrityError, "malformed"):
+            validate(policy(), value, report(), "dev", datetime(2026, 12, 24, 12, 5, tzinfo=timezone.utc))
+
+    def test_boolean_estimate_age_limit_is_rejected(self):
+        value = policy()
+        value["maximum_estimate_age_hours"] = True
+        with self.assertRaisesRegex(IntegrityError, "integer"):
+            validate(value, metadata(), report(), "dev", datetime(2026, 12, 24, 12, 5, tzinfo=timezone.utc))
+
+
 if __name__ == "__main__":
     unittest.main()
