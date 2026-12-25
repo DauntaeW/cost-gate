@@ -410,6 +410,61 @@ def validate_report(report: dict, environment: str) -> tuple[list, Decimal]:
         if cost_components:
             calculated_costed_count += 1
 
+        component_base_total = Decimal("0")
+        component_usage_total = Decimal("0")
+        component_total = Decimal("0")
+        for component_index, component in enumerate(cost_components):
+            component_field = f"{address}.cost_components[{component_index}]"
+            component = require_object(component, component_field)
+            require_exact_keys(
+                component,
+                {
+                    "resource_address", "component_path", "name", "unit",
+                    "price", "quantity", "base_monthly_cost_usd",
+                    "usage_monthly_cost_usd", "total_monthly_cost_usd",
+                    "usage_based",
+                },
+                component_field,
+            )
+            if component["resource_address"] != address:
+                raise PolicyError(
+                    f"{component_field}: resource address does not match parent"
+                )
+            for field_name in ("component_path", "name", "unit"):
+                require_string(component[field_name], f"{component_field}.{field_name}")
+            if not isinstance(component["usage_based"], bool):
+                raise PolicyError(f"{component_field}.usage_based must be a boolean")
+            parse_cost(component["price"], f"{component_field}.price")
+            parse_cost(component["quantity"], f"{component_field}.quantity")
+            component_base = parse_cost(
+                component["base_monthly_cost_usd"],
+                f"{component_field}.base_monthly_cost_usd",
+            )
+            component_usage = parse_cost(
+                component["usage_monthly_cost_usd"],
+                f"{component_field}.usage_monthly_cost_usd",
+            )
+            component_monthly = parse_cost(
+                component["total_monthly_cost_usd"],
+                f"{component_field}.total_monthly_cost_usd",
+            )
+            if component_base + component_usage != component_monthly:
+                raise PolicyError(
+                    f"{component_field}: base plus usage does not equal component total"
+                )
+            component_base_total += component_base
+            component_usage_total += component_usage
+            component_total += component_monthly
+
+        if cost_components and (
+            component_base_total != base_cost
+            or component_usage_total != usage_cost
+            or component_total != monthly_cost
+        ):
+            raise PolicyError(
+                f"{address}: cost component totals do not reconcile with resource totals"
+            )
+
         tags = require_object(
             resource.get("tags"),
             f"{address}.tags",
