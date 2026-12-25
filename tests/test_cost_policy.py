@@ -621,5 +621,26 @@ class CostPolicyCliTests(unittest.TestCase):
             evaluate_cost_policy(make_policy(), report, "dev")
 
 
+
+    def test_cost_component_totals_must_reconcile_with_resource(self):
+        report = make_report()
+        report["resources"][0]["cost_components"][0]["base_monthly_cost_usd"] = "19"
+        report["resources"][0]["cost_components"][0]["total_monthly_cost_usd"] = "19"
+        with self.assertRaisesRegex(PolicyError, "component totals do not reconcile"):
+            evaluate_cost_policy(make_policy(), report, "dev")
+
+    def test_malformed_cost_component_is_rejected(self):
+        report = make_report()
+        report["resources"][0]["cost_components"][0]["unexpected"] = "tampered"
+        with self.assertRaisesRegex(PolicyError, "unexpected fields"):
+            evaluate_cost_policy(make_policy(), report, "dev")
+
+    def test_unknown_resource_tag_is_preserved_but_malformed_value_is_error(self):
+        report = make_report()
+        report["resources"][0]["tags"]["Unexpected"] = ["not", "a", "string"]
+        with self.assertRaisesRegex(PolicyError, "tag keys"):
+            evaluate_cost_policy(make_policy(), report, "dev")
+
+
 if __name__ == "__main__":
     unittest.main()
