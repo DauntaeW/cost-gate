@@ -290,6 +290,10 @@ Read the detailed [Cost Policy](docs/COST_POLICY.md) and [Estimation Model](docs
 - [Advanced Validation](docs/ADVANCED_VALIDATION.md)
 - [Deterministic Execution](docs/DETERMINISTIC_EXECUTION.md)
 
+### Architecture Decision Records
+
+The design rationale is captured in [Architecture Decision Records](docs/adr/README.md), including the choices to use Infracost with a dedicated Python policy engine, fail closed on unknown costs, govern environment baselines and policy transitions, require deterministic evaluation, and reconcile Terraform plans independently from estimates.
+
 ## Engineering principles
 
 1. Cost decisions must be reproducible and machine-verifiable.
