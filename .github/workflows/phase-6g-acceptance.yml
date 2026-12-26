@@ -61,6 +61,7 @@ jobs:
             terraform -chdir="tests/fixtures/terraform/\${fixture}" validate
           done
       - name: Execute Phase 6G acceptance matrix
+        if: always()
         run: python scripts/phase6_acceptance.py
       - name: Upload machine-readable acceptance evidence
         if: always()
