@@ -253,13 +253,15 @@ python -m unittest discover -s tests -p "test_*.py" -v
 
 Terraform and Infracost integration validation are defined in GitHub Actions; no AWS deployment or Terraform apply is part of this project.
 
-The PR cost workflow requires the repository secret `INFRACOST_CLI_AUTHENTICATION_TOKEN`. Do not place tokens in source files, workflow arguments, logs or committed configuration.
+The cost-evaluation job requires the repository secret `INFRACOST_CLI_AUTHENTICATION_TOKEN` while executing same-repository PR-head code. Restrict who can create or update branches in this repository and review changes to workflow and script files before execution. Fork PRs are rejected, but that does not make untrusted same-repository PR code safe. Do not place tokens in source files, workflow arguments, logs or committed configuration.
 
 ## Security model and limitations
 
 **Security controls implemented**
 - Read-only GitHub Actions permissions for the PR cost evaluation.
 - Fork PR rejection in the cost-evaluation workflow.
+- Separate read-only cost-evaluation and narrowly scoped PR-comment permissions.
+- Same-repository PR code is inside the Infracost token trust boundary; repository write access and workflow/script changes require trusted review.
 - Separate base and proposed revision checkouts with checkout credentials not persisted.
 - Mock AWS credentials and disabled EC2 metadata access for plan generation.
 - No Terraform apply or infrastructure deployment.
