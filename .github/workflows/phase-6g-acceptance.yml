@@ -73,6 +73,7 @@ jobs:
           retention-days: 90
   infracost-integration:
     name: Infracost End-to-End Integration
+    needs: acceptance
     if: github.ref == 'refs/heads/main'
     uses: ./.github/workflows/infracost-inspection.yml
     secrets: inherit
