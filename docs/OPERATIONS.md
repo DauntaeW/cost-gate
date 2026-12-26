@@ -180,7 +180,7 @@ Do not assign untagged costs to an arbitrary catch-all owner; the current contra
 
 1. Confirm the workflow run's commit SHA, branch, event and PR number.
 2. Open the first failing job step and capture its error message.
-3. Check for missing `INFRACOST_CLI_AUTHENTICATION_TOKEN` only in the repository's Actions secret configuration; never print the value.
+3. Check for missing `INFRACOST_CLI_AUTHENTICATION_TOKEN` only in the repository's Actions secret configuration; never print the value. The cost-evaluation job exposes this token while running same-repository PR-head code, so only trusted repository contributors should be able to create or update branches that trigger this workflow. Review all changes to scripts and workflow files before allowing the job to run. Fork PRs are rejected, but that does not mitigate malicious same-repository branch content.
 4. For Terraform initialization failures, inspect provider lock files, provider cache behavior and the exact Terraform version in the workflow.
 5. For Infracost failures, inspect CLI installation/version and authentication errors without exposing the token.
 6. For Python failures, inspect the exception and the test/regression output. Run authoritative Python tests in GitHub Actions, not by treating a local run as CI evidence.
