@@ -86,7 +86,7 @@ flowchart TD
 
 The PR workflow checks out the pull request base SHA into `base/` and the proposed head SHA into `head/`. Terraform plans and Infracost estimates are generated for both revisions to support cost comparison. The proposed revision is evaluated against the trusted policy/baseline material obtained from the base revision where required by governance.
 
-The workflow rejects fork pull requests for cost evaluation. It has read-only `contents` permission, uses mock AWS credentials, disables EC2 metadata access, and does not persist checkout credentials. The Infracost authentication token is supplied through the repository secret `INFRACOST_CLI_AUTHENTICATION_TOKEN`; it must never be committed or printed.
+The cost-evaluation job rejects fork pull requests, has `contents: read`, uses mock AWS credentials, disables EC2 metadata access, and does not persist checkout credentials. A separate PR-comment job receives `pull-requests: write` to publish the report. The cost-evaluation job receives the repository secret `INFRACOST_CLI_AUTHENTICATION_TOKEN` while executing same-repository PR-head code. Consequently, same-repository contributors who can modify that code are trusted with the token; fork rejection alone does not make arbitrary same-repository PR code safe. Restrict repository write access and review workflow/script changes. The token must never be committed or printed.
 
 ### 5.2 Terraform planning
 
