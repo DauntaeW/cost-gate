@@ -84,7 +84,7 @@ def main():
     c.append(case("uncertainty exceeds environment threshold","DENY",lambda:evaluate_cost_policy(cp(),report("20","6"),"dev",up())))
     c.append(case("unsupported pricing","DENY",lambda:reconcile(plan(),rec_report(False))))
     c.append(case("stale pricing metadata","DENY",lambda:validate(pp(),metadata(generated=(NOW-timedelta(hours=25)).isoformat().replace("+00:00","Z")),{"estimator":{"name":"infracost","version":"2.23.0"}},"dev",NOW)))
-    c.append(case("missing required pricing metadata","DENY",lambda:validate_required_pricing_metadata(None)))
+    c.append(case("missing required pricing metadata","ERROR",lambda:validate(pp(),{},report(),"dev",NOW)))
     c.append(case("incorrect pricing region","DENY",lambda:validate(pp(),metadata("us-west-2"),{"estimator":{"name":"infracost","version":"2.23.0"}},"dev",NOW)))
     c.append(case("unapproved policy modification","DENY",lambda:governance(False)))
     c.append(case("same policy version with changed content","DENY",lambda:governance(True)))
