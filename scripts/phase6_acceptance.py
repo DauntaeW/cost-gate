@@ -47,7 +47,7 @@ def validate_required_pricing_metadata(value):
 
 def valid_scenario():
     result=evaluate_cost_policy(cp(),report(),"dev",up())
-    validate(pricing_policy(),validate_required_pricing_metadata(metadata()),
+    validate(pp(),validate_required_pricing_metadata(metadata()),
              {"estimator":{"name":"infracost","version":"2.23.0"}},"dev",NOW)
     transition=governance_unchanged()
     if transition.get("status") != "PASS":
