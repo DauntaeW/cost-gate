@@ -550,7 +550,7 @@ def compare_reports(
 
 
 def write_json(document: dict, output: str) -> None:
-    serialized = json.dumps(document, indent=2) + "\n"
+    serialized = json.dumps(document, indent=2, sort_keys=True) + "\n"
 
     if output == "-":
         print(serialized, end="")
