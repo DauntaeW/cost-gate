@@ -14,6 +14,10 @@ from pathlib import Path
 from typing import Any
 
 
+MAX_MONTHLY_COST_USD = Decimal("1000000000000")
+SEMVER_PATTERN = r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)"
+
+
 class PolicyError(Exception):
     """Raised when policy evaluation cannot be trusted."""
 
@@ -31,6 +35,11 @@ def parse_cost(value: Any, field: str) -> Decimal:
 
     if not result.is_finite() or result < 0:
         raise PolicyError(f"{field}: value must be finite and non-negative")
+    if result > MAX_MONTHLY_COST_USD:
+        raise PolicyError(
+            f"{field}: value exceeds the maximum supported USD amount "
+            f"({MAX_MONTHLY_COST_USD})"
+        )
 
     return result
 
@@ -102,7 +111,7 @@ def validate_policy(policy: dict) -> None:
         "policy.policy_version",
     )
 
-    if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version):
+    if not re.fullmatch(SEMVER_PATTERN, version):
         raise PolicyError("Invalid policy_version; expected semantic version")
 
     if policy.get("currency") != "USD":
@@ -240,6 +249,11 @@ def validate_policy(policy: dict) -> None:
 
 def validate_report(report: dict, environment: str) -> tuple[list, Decimal]:
     report = require_object(report, "normalized report")
+    require_exact_keys(
+        report,
+        {"report_version", "currency", "estimator", "summary", "resources"},
+        "normalized report",
+    )
 
     if report.get("report_version") != "1.0.0":
         raise PolicyError("Unsupported normalized report version")
@@ -258,6 +272,17 @@ def validate_report(report: dict, environment: str) -> tuple[list, Decimal]:
     )
 
     summary = require_object(report.get("summary"), "report.summary")
+    require_exact_keys(
+        summary,
+        {
+            "resource_count",
+            "costed_resource_count",
+            "total_monthly_cost_usd",
+            "resource_total_monthly_cost_usd",
+            "reconciled",
+        },
+        "report.summary",
+    )
 
     if summary.get("reconciled") is not True:
         raise PolicyError("Normalized report is not reconciled")
@@ -301,11 +326,21 @@ def validate_report(report: dict, environment: str) -> tuple[list, Decimal]:
     calculated_total = Decimal("0")
     calculated_costed_count = 0
     seen_ids = set()
+    seen_addresses = set()
 
     for index, resource in enumerate(resources):
         field = f"report.resources[{index}]"
 
         resource = require_object(resource, field)
+        require_exact_keys(
+            resource,
+            {
+                "resource_id", "address", "type", "tags", "is_supported",
+                "is_free", "unsupported_pricing", "base_monthly_cost_usd",
+                "usage_monthly_cost_usd", "monthly_cost_usd", "cost_components",
+            },
+            field,
+        )
 
         resource_id = require_string(
             resource.get("resource_id"),
@@ -321,6 +356,10 @@ def validate_report(report: dict, environment: str) -> tuple[list, Decimal]:
             resource.get("address"),
             f"{field}.address",
         )
+
+        if address in seen_addresses:
+            raise PolicyError(f"Duplicate resource address: {address}")
+        seen_addresses.add(address)
 
         require_string(resource.get("type"), f"{field}.type")
 
@@ -371,15 +410,78 @@ def validate_report(report: dict, environment: str) -> tuple[list, Decimal]:
         if cost_components:
             calculated_costed_count += 1
 
+        component_base_total = Decimal("0")
+        component_usage_total = Decimal("0")
+        component_total = Decimal("0")
+        for component_index, component in enumerate(cost_components):
+            component_field = f"{address}.cost_components[{component_index}]"
+            component = require_object(component, component_field)
+            require_exact_keys(
+                component,
+                {
+                    "resource_address", "component_path", "name", "unit",
+                    "price", "quantity", "base_monthly_cost_usd",
+                    "usage_monthly_cost_usd", "total_monthly_cost_usd",
+                    "usage_based",
+                },
+                component_field,
+            )
+            if component["resource_address"] != address:
+                raise PolicyError(
+                    f"{component_field}: resource address does not match parent"
+                )
+            for field_name in ("component_path", "name", "unit"):
+                require_string(component[field_name], f"{component_field}.{field_name}")
+            if component["usage_based"] is not None and not isinstance(
+                component["usage_based"], bool
+            ):
+                raise PolicyError(
+                    f"{component_field}.usage_based must be a boolean or null"
+                )
+            parse_cost(component["price"], f"{component_field}.price")
+            parse_cost(component["quantity"], f"{component_field}.quantity")
+            component_base = parse_cost(
+                component["base_monthly_cost_usd"],
+                f"{component_field}.base_monthly_cost_usd",
+            )
+            component_usage = parse_cost(
+                component["usage_monthly_cost_usd"],
+                f"{component_field}.usage_monthly_cost_usd",
+            )
+            component_monthly = parse_cost(
+                component["total_monthly_cost_usd"],
+                f"{component_field}.total_monthly_cost_usd",
+            )
+            if component_base + component_usage != component_monthly:
+                raise PolicyError(
+                    f"{component_field}: base plus usage does not equal component total"
+                )
+            component_base_total += component_base
+            component_usage_total += component_usage
+            component_total += component_monthly
+
+        if cost_components and (
+            component_base_total != base_cost
+            or component_usage_total != usage_cost
+            or component_total != monthly_cost
+        ):
+            raise PolicyError(
+                f"{address}: cost component totals do not reconcile with resource totals"
+            )
+
         tags = require_object(
             resource.get("tags"),
             f"{address}.tags",
         )
 
         for key, value in tags.items():
-            if not isinstance(key, str) or not isinstance(value, str):
+            if (
+                not isinstance(key, str)
+                or not key.strip()
+                or not isinstance(value, str)
+            ):
                 raise PolicyError(
-                    f"{address}: tag keys and values must be strings"
+                    f"{address}: tag keys must be non-empty strings and values must be strings"
                 )
 
         calculated_total += monthly_cost
@@ -420,7 +522,7 @@ def validate_uncertainty_policy(policy: dict) -> None:
         policy["uncertainty_policy_version"],
         "uncertainty_policy.uncertainty_policy_version",
     )
-    if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version):
+    if not re.fullmatch(SEMVER_PATTERN, version):
         raise PolicyError("Invalid uncertainty policy semantic version")
     if policy["method"] != "usage_assumption_cost_ratio":
         raise PolicyError("Unsupported uncertainty measurement method")
