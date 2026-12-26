@@ -309,3 +309,7 @@ The design rationale is captured in [Architecture Decision Records](docs/adr/REA
 
 **Project:** [DauntaeW/cost-gate](https://github.com/DauntaeW/cost-gate)  
 **Purpose:** Demonstrate practical FinOps engineering, Terraform governance, policy-as-code, CI security and deterministic infrastructure cost controls.
+
+## Verification evidence
+
+The repository maintains a [permanent evidence index](evidence/README.md) covering successful and denied pull-request demonstrations, baseline integrity, cost attribution, adversarial validation, deterministic execution and the 14-scenario Phase 6G acceptance run. The index links to the original GitHub Actions runs and records artifact identifiers and digests where verified. GitHub artifacts remain subject to their configured retention periods.
