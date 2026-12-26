@@ -294,6 +294,15 @@ Read the detailed [Cost Policy](docs/COST_POLICY.md) and [Estimation Model](docs
 
 The design rationale is captured in [Architecture Decision Records](docs/adr/README.md), including the choices to use Infracost with a dedicated Python policy engine, fail closed on unknown costs, govern environment baselines and policy transitions, require deterministic evaluation, and reconcile Terraform plans independently from estimates.
 
+
+## Engineering documentation
+
+- [System Architecture](docs/ARCHITECTURE.md) — components, data flow, policy evaluation, baseline trust and CI boundaries.
+- [Threat Model](docs/THREAT_MODEL.md) — assets, trust boundaries, abuse cases, mitigations and residual risks.
+- [Operations Runbooks](docs/OPERATIONS.md) — procedures for DENY/ERROR results, pricing issues, policy transitions, baseline refreshes and CI recovery.
+- [Architecture Decision Records](docs/adr/README.md) — rationale, alternatives and trade-offs behind the major design decisions.
+- [Verification Evidence](evidence/README.md) — permanent index of demonstrated outcomes and their original GitHub Actions records.
+
 ## Engineering principles
 
 1. Cost decisions must be reproducible and machine-verifiable.
