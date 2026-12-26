@@ -57,7 +57,7 @@ jobs:
           fi
 
       - name: Checkout base revision
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: ${{ github.repository }}
           ref: ${{ github.event.pull_request.base.sha }}
@@ -65,7 +65,7 @@ jobs:
           persist-credentials: false
 
       - name: Checkout proposed revision
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: ${{ github.repository }}
           ref: ${{ github.event.pull_request.head.sha }}
@@ -73,7 +73,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up Python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: "3.12"
 
@@ -91,7 +91,7 @@ jobs:
           python3 head/scripts/policy_governance.py --base-policy base/policies/cost-policy.json --candidate-policy head/policies/cost-policy.json --approved-transitions base/policies/approved-policy-transitions.json --trusted-baseline base/baselines/dev.json --output artifacts/policy-governance/result.json
 
       - name: Set up Terraform
-        uses: hashicorp/setup-terraform@v3
+        uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3
         with:
           terraform_version: "1.15.8"
           terraform_wrapper: false
@@ -100,7 +100,7 @@ jobs:
         run: mkdir -p "$RUNNER_TEMP/terraform-plugin-cache"
 
       - name: Cache Terraform providers
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ${{ runner.temp }}/terraform-plugin-cache
           key: ${{ runner.os }}-cost-gate-${{ hashFiles('base/examples/pr-cost-gate/.terraform.lock.hcl', 'head/examples/pr-cost-gate/.terraform.lock.hcl') }}
@@ -502,7 +502,7 @@ jobs:
 
       - name: Upload PR cost report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: cost-gate-pr-report
           path: |
@@ -528,7 +528,7 @@ jobs:
 
     steps:
       - name: Download cost report
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         continue-on-error: true
         with:
           name: cost-gate-pr-report
