@@ -3,12 +3,18 @@
 import copy, hashlib, json, os, tempfile
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from decimal import Decimal
+
+ROOT=Path(__file__).resolve().parents[1]
+import sys
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
 from scripts.cost_policy import PolicyError, evaluate_cost_policy
 from scripts.plan_cost_reconciliation import ReconciliationError, reconcile
 from scripts.policy_governance import GovernanceError, validate_transition
 from scripts.pricing_integrity import IntegrityError, IntegrityViolation, validate
 
-ROOT=Path(__file__).resolve().parents[1]
 NOW=datetime(2026,12,26,12,0,tzinfo=timezone.utc)
 def canon(x): return (json.dumps(x,sort_keys=True,indent=2,default=str)+"\n").encode()
 def load(p): return json.loads((ROOT/p).read_text(encoding="utf-8-sig"))
@@ -16,13 +22,13 @@ def cp(): return load("policies/cost-policy.json")
 def up(): return load("policies/estimation-uncertainty-policy.json")
 def pp(): return load("policies/pricing-integrity-policy.json")
 def report(total="20",usage="0"):
-    base=str(float(total)-float(usage))
+    base=format(Decimal(total)-Decimal(usage),"f")
     return {"report_version":"1.0.0","currency":"USD","estimator":{"name":"infracost","version":"2.23.0"},
     "summary":{"resource_count":1,"costed_resource_count":1,"total_monthly_cost_usd":total,"resource_total_monthly_cost_usd":total,"reconciled":True},
     "resources":[{"resource_id":"phase6g|aws_instance.acceptance","address":"aws_instance.acceptance","type":"aws_instance",
     "tags":{"Environment":"dev","Owner":"platform-engineering","Project":"cost-gate"},"is_supported":True,"is_free":False,"unsupported_pricing":False,
     "base_monthly_cost_usd":base,"usage_monthly_cost_usd":usage,"monthly_cost_usd":total,
-    "cost_components":[{"resource_address":"aws_instance.acceptance","component_path":"aws_instance.acceptance.cost_components[0]","name":"Acceptance compute","unit":"hours","price":"1","quantity":total,"base_monthly_cost_usd":base,"usage_monthly_cost_usd":usage,"total_monthly_cost_usd":total,"usage_based":float(usage)>0}]}]}
+    "cost_components":[{"resource_address":"aws_instance.acceptance","component_path":"aws_instance.acceptance.cost_components[0]","name":"Acceptance compute","unit":"hours","price":"1","quantity":total,"base_monthly_cost_usd":base,"usage_monthly_cost_usd":usage,"total_monthly_cost_usd":total,"usage_based":Decimal(usage)>0}]}]}
 def plan():
     return {"planned_values":{"root_module":{"resources":[{"address":"aws_instance.acceptance","mode":"managed","type":"aws_instance","values":{}}],"child_modules":[]}},
     "resource_changes":[{"address":"aws_instance.acceptance","mode":"managed","change":{"actions":["no-op"]}}],
