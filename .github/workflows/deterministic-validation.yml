@@ -1,0 +1,74 @@
+name: Deterministic Cost Policy Validation
+
+on:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "scripts/**"
+      - "policies/**"
+      - "tests/**"
+      - "requirements-test.txt"
+      - ".github/workflows/deterministic-validation.yml"
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deterministic-validation-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  deterministic-policy:
+    name: Deterministic Policy Evaluation
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Set up Python
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.12"
+
+      - name: Install pinned test dependencies
+        run: |
+          python -m pip install --disable-pip-version-check -r requirements-test.txt
+
+      - name: Run complete regression suite
+        run: |
+          python -m unittest discover -s tests -p "test_*.py" -v
+
+      - name: Normalize deterministic cost fixture
+        run: |
+          mkdir -p artifacts/determinism
+          python scripts/infracost_report.py normalize \
+            tests/fixtures/infracost/pass.json \
+            --output artifacts/determinism/normalized-pass.json
+
+      - name: Evaluate identical inputs five times
+        run: |
+          python scripts/deterministic_policy_check.py \
+            --evaluator scripts/cost_policy.py \
+            --policy policies/cost-policy.json \
+            --report artifacts/determinism/normalized-pass.json \
+            --uncertainty-policy policies/estimation-uncertainty-policy.json \
+            --environment dev \
+            --output-dir artifacts/determinism/repetitions \
+            --repetitions 5
+
+      - name: Upload deterministic execution evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: deterministic-execution-evidence-${{ github.run_id }}
+          path: artifacts/determinism/
+          if-no-files-found: error
+          retention-days: 30
