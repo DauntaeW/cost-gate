@@ -21,7 +21,7 @@ Final acceptance gate for Phase 6 advanced validation. It exercises policy evalu
 | Usage-assumption uncertainty exceeds environment threshold | DENY |
 | Unsupported pricing | DENY |
 | Stale pricing metadata | DENY |
-| Missing required pricing metadata | DENY |
+| Missing required pricing metadata contract | ERROR |
 | Incorrect pricing region | DENY |
 | Unapproved policy modification | DENY |
 | Same policy version with changed content | DENY |
