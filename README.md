@@ -31,7 +31,7 @@ It answers questions that a simple monthly budget check cannot:
 
 <badge color="success">Phases 0–6 complete</badge>
 
-The implementation phases are complete through **Phase 6 — Advanced Validation**, including the end-to-end acceptance release. **Phase 7 — Documentation and Evidence** is in progress.
+The implementation phases are complete through **Phase 6 — Advanced Validation**, including the end-to-end acceptance release. **Phase 7 — Documentation and Evidence** is complete.
 
 | Phase | Scope | Status |
 |---|---|---|
@@ -42,7 +42,7 @@ The implementation phases are complete through **Phase 6 — Advanced Validation
 | 4 | Environment baselines, provenance, integrity validation and trusted updates | Complete |
 | 5 | Cost attribution and reconciled Environment / Owner / Project reporting | Complete |
 | 6 | Uncertainty, pricing integrity, policy governance, Terraform-plan reconciliation, adversarial testing, determinism and end-to-end acceptance | Complete |
-| 7 | Architecture, threat model, operational runbooks, ADRs and portfolio evidence | In progress |
+| 7 | Architecture, threat model, operational runbooks, ADRs and portfolio evidence | Complete |
 
 ## Architecture
 
