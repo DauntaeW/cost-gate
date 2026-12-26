@@ -57,8 +57,8 @@ jobs:
           set -euo pipefail
           terraform fmt -check -recursive tests/fixtures/terraform
           for fixture in pass budget-exceeded resource-cap-exceeded missing-tags usage-based baseline-dev baseline-staging baseline-prod; do
-            terraform -chdir="tests/fixtures/terraform/\${fixture}" init -backend=false -input=false -lockfile=readonly
-            terraform -chdir="tests/fixtures/terraform/\${fixture}" validate
+            terraform -chdir="tests/fixtures/terraform/${fixture}" init -backend=false -input=false -lockfile=readonly
+            terraform -chdir="tests/fixtures/terraform/${fixture}" validate
           done
       - name: Execute Phase 6G acceptance matrix
         if: always()
