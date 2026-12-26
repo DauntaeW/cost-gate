@@ -1,137 +1,326 @@
-﻿# Cost Gate
+# Cost Gate
 
-**Policy-driven cloud cost enforcement for Terraform infrastructure.**
+**Policy-as-code enforcement for Terraform infrastructure costs.**
 
-Cost Gate is a FinOps automation project that evaluates proposed Terraform infrastructure changes against version-controlled cost policies before infrastructure is deployed.
+Cost Gate is a CI-based FinOps control that evaluates proposed Terraform infrastructure before it can be merged. It combines Terraform plans, Infracost estimates, a custom Python policy engine, trusted environment baselines, and GitHub Actions to make cost, attribution, pricing integrity, and estimation completeness part of the pull-request review process.
 
-It integrates Infracost with a custom policy evaluator and GitHub Actions to make infrastructure cost accountability part of the pull request workflow.
+The project is designed as a deploy-free reference implementation: its validation workflows use Terraform plans, synthetic fixtures, and mock AWS credentials. It does not provision or modify AWS infrastructure.
 
-## Objectives
-
-- Estimate monthly infrastructure costs from Terraform plans.
-- Enforce environment-specific monthly cost budgets.
-- Enforce independent per-resource cost limits.
-- Compare proposed costs against environment-specific baselines.
-- Incorporate usage-based pricing assumptions.
-- Enforce cost attribution through mandatory resource tags.
-- Publish cost analysis and policy violations in pull requests.
-- Maintain auditable, version-controlled cost policies and baselines.
-
-## Architecture
-
-```text
-Terraform Configuration
-        |
-        v
-Terraform Plan
-        |
-        v
-     Infracost
-        |
-        v
-Cost Estimate (JSON)
-        |
-        v
-Python Cost Policy Evaluator
-        |
-        +----------------------+
-        |                      |
-        v                      v
- Total Budget Check      Resource Cost Check
-        |                      |
-        +----------+-----------+
-                   |
-                   v
-           Policy Evaluation
-                   |
-          +--------+--------+
-          |                 |
-          v                 v
-       PASS              DENY
-          |                 |
-          v                 v
-     PR Approval       Block Merge
-```
-
-## Technology Stack
-
-| Technology | Purpose |
-|---|---|
-| Terraform | Infrastructure definition and planning |
-| Infracost | Infrastructure cost estimation |
-| Python | Custom cost policy evaluation |
-| GitHub Actions | CI/CD automation and enforcement |
-| JSON / YAML | Policy, configuration, and baseline management |
-
-## Planned Capabilities
-
-### Cost Policy Enforcement
-- Environment-specific monthly spending thresholds.
-- Independent per-resource spending limits.
-- Machine-readable policy violations.
-- Version-controlled policy configuration.
-
-### Baseline Management
-- Separate cost baselines for dev, staging, and prod.
-- Baseline comparison during pull requests.
-- Controlled baseline updates after trusted merges.
-- Baseline integrity validation.
-
-### Cost Attribution
-- Mandatory Environment, Owner, and Project tags.
-- Cost grouping by environment and owner.
-- Detection of missing cost attribution.
-
-### Usage-Based Cost Estimation
-- Infracost usage configuration for costs that cannot be inferred from Terraform configuration alone.
-- Documented usage assumptions and estimation limitations.
-
-### CI/CD Integration
-- Automated Terraform cost estimation.
-- Policy evaluation on pull requests.
-- Pull request cost reports.
-- Merge-blocking policy enforcement.
-
-## Security and Governance
-
-The implementation will prioritize:
-
-- Least-privilege GitHub Actions permissions.
-- Read-only baseline access during pull request evaluation.
-- Trusted baseline updates from protected branches.
-- Version-controlled policy changes.
-- Auditable cost enforcement decisions.
-- No requirement for live infrastructure deployment during policy testing.
-
-## Repository Structure
-
-```text
-.github/workflows/    GitHub Actions workflows
-artifacts/            Generated reports and evidence
-baselines/            Environment-specific cost baselines
-config/               Infracost and environment configuration
-docs/                 Architecture and engineering documentation
-policies/             Cost policies and schemas
-scripts/              Policy evaluation and baseline tooling
-terraform/            Environment-specific Terraform fixtures
-tests/                Automated tests and test fixtures
-```
-
-## Project Status
-
-**Current phase:** Phase 0 — Project Foundations
-
-This repository is under active development. Capabilities described above represent the intended implementation scope and should not be interpreted as completed functionality.
-
-## Engineering Principles
-
-1. Cost enforcement must be deterministic and testable.
-2. Cost policies must be version-controlled.
-3. Pull requests must not modify trusted cost baselines.
-4. Cost estimates must expose their assumptions and limitations.
-5. Cost attribution must be enforced consistently.
-6. Policy violations must provide actionable explanations.
+[![Cost Gate PR workflow](https://github.com/DaunteW/cost-gate/actions/workflows/cost-gate-pr.yml/badge.svg?branch=main)](https://github.com/DaunteW/cost-gate/actions/workflows/cost-gate-pr.yml)
+[![Phase 6G acceptance](https://github.com/DaunteW/cost-gate/actions/workflows/phase-6g-acceptance.yml/badge.svg?branch=main)](https://github.com/DaunteW/cost-gate/actions/workflows/phase-6g-acceptance.yml)
+[![Deterministic validation](https://github.com/DaunteW/cost-gate/actions/workflows/deterministic-validation.yml/badge.svg?branch=main)](https://github.com/DaunteW/cost-gate/actions/workflows/deterministic-validation.yml)
 
 ---
 
-Built to demonstrate practical cloud FinOps engineering, infrastructure governance, and policy-driven automation.
+## Why this exists
+
+Infrastructure cost is often reviewed after deployment, when architectural decisions are more expensive to reverse. Cost Gate moves that review into the pull-request lifecycle.
+
+It answers questions that a simple monthly budget check cannot:
+
+- Does the proposed Terraform state exceed its environment budget?
+- Does any individual resource exceed its own cap, even when the total remains within budget?
+- Are required ownership and environment tags present and valid?
+- Does the estimate account for explicit usage assumptions?
+- Is the estimate recent, generated by the approved estimator, and associated with the expected AWS region?
+- Does every planned managed resource have a corresponding supported cost estimate?
+- Is the policy change itself authorized, versioned, and traceable?
+- Can the same inputs produce byte-identical policy decisions?
+
+## Current project status
+
+<badge color="success">Phases 0–6 complete</badge>
+
+The implementation phases are complete through **Phase 6 — Advanced Validation**, including the end-to-end acceptance release. **Phase 7 — Documentation and Evidence** is complete.
+
+| Phase | Scope | Status |
+|---|---|---|
+| 0 | Project foundations, repository structure, policy and fixture contracts | Complete |
+| 1 | Infracost integration, output validation, normalization and cost comparison | Complete |
+| 2 | Custom policy engine, budgets, resource caps, attribution and machine-readable outcomes | Complete |
+| 3 | Pull-request workflow, cost reporting and merge-gate integration | Complete |
+| 4 | Environment baselines, provenance, integrity validation and trusted updates | Complete |
+| 5 | Cost attribution and reconciled Environment / Owner / Project reporting | Complete |
+| 6 | Uncertainty, pricing integrity, policy governance, Terraform-plan reconciliation, adversarial testing, determinism and end-to-end acceptance | Complete |
+| 7 | Architecture, threat model, operational runbooks, ADRs and portfolio evidence | Complete |
+
+## Architecture
+
+The following is the implemented high-level evaluation path. The PR workflow evaluates both the base and proposed Terraform revisions, then applies policy controls to the proposed state and compares it with a trusted environment baseline.
+
+```mermaid
+flowchart TD
+    A[Pull request] --> B[Checkout trusted base and proposed revision]
+    B --> C[Terraform init and plan]
+    C --> D[Terraform plan JSON]
+    D --> E[Infracost CLI v2.23.0]
+    E --> F[Raw Infracost JSON]
+    F --> G[Schema validation and normalization]
+    G --> H[Resource and summary cost reconciliation]
+    D --> I[Plan-to-estimate reconciliation]
+    G --> I
+    D --> J[Pricing metadata generation]
+    G --> J
+    J --> K[Pricing integrity validation]
+    H --> L[Cost policy evaluation]
+    I --> L
+    K --> L
+    M[Trusted environment baseline] --> N[Baseline provenance and integrity validation]
+    N --> O[Baseline-to-proposed comparison]
+    G --> O
+    P[Versioned policies and approved transitions] --> Q[Policy governance]
+    Q --> L
+    L --> R{Decision}
+    O --> R
+    R -->|PASS| S[PR checks can succeed]
+    R -->|DENY or ERROR| T[Required check fails]
+    L --> U[Attribution and PR report]
+    U --> V[Machine-readable artifacts and PR comment]
+```
+
+### Evaluation sequence
+
+1. **Establish revision trust.** The workflow checks out the base and proposed revisions separately. Fork pull requests are rejected by the cost-evaluation workflow; the workflow uses read-only repository permissions and does not persist checkout credentials.
+2. **Create plans.** Terraform initializes and creates non-applying plans for both revisions. Terraform plan JSON becomes the input to estimation and reconciliation.
+3. **Estimate costs.** Infracost CLI v2.23.0 scans plan JSON. Usage-based assumptions are supplied through `infracost-usage.yml` where Terraform configuration alone cannot express expected consumption.
+4. **Validate and normalize.** The adapter validates the Infracost output contract, normalizes resource/component costs, uses decimal arithmetic, and reconciles resource totals with the source summary.
+5. **Validate completeness and provenance.** The plan-to-cost reconciler matches planned managed-resource addresses to normalized estimates. Pricing integrity checks estimator identity/version, estimate age and region metadata.
+6. **Validate trusted controls.** Baseline provenance/integrity and policy transition governance are checked against trusted base-branch material.
+7. **Evaluate policy.** The evaluator checks environment budgets, per-resource caps, required attribution tags and usage-assumption exposure. Baseline comparison is reported separately from absolute budget enforcement.
+8. **Publish the result.** The workflow generates machine-readable reports and a pull-request cost summary. A policy denial or unreliable evaluation fails the required check.
+
+## Implemented controls
+
+### Cost policy enforcement
+
+- Environment-specific monthly budgets for `dev`, `staging` and `prod`.
+- Independent resource-level monthly caps, with optional resource-type-specific limits.
+- Required `Environment`, `Owner` and `Project` attribution tags.
+- USD and monthly cost contract.
+- Decimal-based monetary evaluation; display rounding does not determine policy outcomes.
+- Machine-readable policy identifiers, observed values, limits and explanations.
+
+The current example policy sets budgets of $100/month for dev, $300/month for staging and $1,000/month for prod. These are repository demonstration policy values, not recommendations or AWS account budgets. See [Cost Policy](docs/COST_POLICY.md).
+
+### Estimation assumptions and uncertainty
+
+- Infracost CLI is pinned to v2.23.0 in the cost workflows.
+- `infracost-usage.yml` makes selected monthly usage assumptions explicit and reviewable.
+- Usage-assumption cost exposure is measured as a share of total estimated monthly cost; it is **not** presented as a statistical confidence interval.
+- Environment thresholds are configured independently: dev 25%, staging 20%, prod 10%.
+- Unsupported or incomplete pricing cannot silently become zero-cost success.
+
+See [Estimation Model](docs/ESTIMATION_MODEL.md).
+
+### Pricing integrity
+
+- Pricing metadata records estimate-generation time, estimator identity/version, Terraform plan metadata and the region extracted from the plan.
+- The current policy limits estimate age to 24 hours and expects `us-east-1` for the example environments.
+- Estimate freshness and pricing-catalog freshness are distinct. The Infracost JSON contract used here does not provide an authoritative AWS pricing-catalog update timestamp; catalog freshness is therefore explicitly reported as **unverifiable**, not inferred from estimate time.
+
+### Baselines and governance
+
+- Separate trusted baseline snapshots for dev, staging and prod.
+- Baseline schema validation, provenance, source-commit metadata and integrity checks.
+- PR evaluation reads trusted baselines; it does not update them.
+- Baseline updates are handled by a separate trusted default-branch workflow.
+- Cost policy versions use semantic versioning and exact-byte SHA-256 integrity.
+- Policy changes require an approved transition record; same-version content changes and unapproved weakening are rejected.
+
+See [Baseline Management](docs/BASELINE_MANAGEMENT.md) and [Policy Versioning](docs/POLICY_VERSIONING.md).
+
+### Terraform plan-to-estimate reconciliation
+
+The reconciler compares planned managed-resource addresses with normalized Infracost resource addresses. It detects missing estimates, duplicate identities, unexpected estimate-only resources, resource-type mismatches, unsupported pricing and relevant region inconsistencies. An incomplete estimate is not accepted as a complete cost view.
+
+See [Plan-to-Cost Reconciliation](docs/PLAN_COST_RECONCILIATION.md).
+
+### Attribution and reporting
+
+Costs are grouped by Environment, Owner and Project. The attribution output reconciles resource counts and cost totals across dimensions; missing or invalid required tags fail policy evaluation.
+
+See [Cost Attribution](docs/COST_ATTRIBUTION.md).
+
+### Adversarial and deterministic validation
+
+- Malformed, non-finite, negative and excessive monetary inputs are rejected.
+- Duplicate identities, invalid tags, malformed policy metadata, inconsistent totals, unsupported currencies/regions and malformed plan data are tested.
+- Outcomes distinguish **PASS**, **DENY** and **ERROR**. An evaluation error is not a successful zero-cost result.
+- Deterministic checks repeat identical evaluations five times and compare output bytes and SHA-256 hashes.
+- Critical GitHub Actions dependencies are pinned to immutable commit SHAs where implemented.
+
+See [Adversarial Validation](docs/ADVERSARIAL_VALIDATION.md), [Advanced Validation](docs/ADVANCED_VALIDATION.md) and [Deterministic Execution](docs/DETERMINISTIC_EXECUTION.md).
+
+## Decision contract
+
+| Result | Meaning | Pull-request behavior |
+|---|---|---|
+| `PASS` | Inputs are valid, required checks completed, and policy constraints are satisfied | Cost evaluation succeeds |
+| `DENY` | A valid evaluation found one or more policy violations | Required check fails |
+| `ERROR` | Evaluation could not establish a trustworthy result because inputs, contracts or processing were invalid/incomplete | Required check fails |
+
+**Fail-closed principle:** missing, malformed, unsupported, inconsistent or unverifiable required inputs must never be converted into a successful zero-cost evaluation.
+
+## Demonstrated scenarios
+
+The repository includes controlled fixtures and CI validation for:
+
+| Scenario | Expected result |
+|---|---|
+| Valid estimate within budget and resource caps | PASS |
+| Environment monthly budget exceeded | DENY |
+| Individual resource cap exceeded while total remains below budget | DENY |
+| Missing required attribution tags | DENY |
+| Usage-based estimate within configured exposure threshold | PASS |
+| Usage-assumption exposure above threshold | DENY |
+| Unsupported pricing | DENY |
+| Stale pricing metadata | DENY |
+| Missing required pricing metadata contract | ERROR |
+| Incorrect pricing region | DENY |
+| Unapproved policy modification or same-version content change | DENY |
+| Planned managed resource missing from cost estimate | DENY |
+| Malformed monetary input, duplicate identity or inconsistent totals | ERROR |
+| Five repeated evaluations with identical inputs | Byte-identical PASS |
+| Phase 6G integrated acceptance matrix | 14 of 14 scenarios passed |
+
+### Verified main-branch evidence
+
+These are completed main-branch workflow runs, not proposed or illustrative checks:
+
+| Evidence | Result | Run |
+|---|---|---|
+| Phase 6G end-to-end acceptance | 14/14 scenarios passed | [Run #51988970322](https://github.com/DaunteW/cost-gate/actions/runs/51988970322) |
+| Terraform fixture and regression validation | Success | [Run #51988970194](https://github.com/DaunteW/cost-gate/actions/runs/51988970194) |
+| Deterministic policy validation | Success | [Run #51988970314](https://github.com/DaunteW/cost-gate/actions/runs/51988970314) |
+
+The Phase 6G main-branch run also invoked the Infracost integration workflow. It successfully generated and evaluated seven normalized Infracost fixture reports with the expected PASS/DENY outcomes, and completed pricing-integrity, attribution and baseline-generation steps.
+
+GitHub Actions artifacts are retained according to each workflow's configured retention period. The workflow run links remain the primary references; do not assume an artifact remains downloadable indefinitely.
+
+Earlier PR demonstrations include:
+- [PR #1 — passing cost evaluation](https://github.com/DaunteW/cost-gate/pull/1)
+- [PR #2 — budget and resource-cap denial](https://github.com/DaunteW/cost-gate/pull/2)
+- [PR #3 — resource-cap-only denial](https://github.com/DaunteW/cost-gate/pull/3)
+
+## Repository layout
+
+```text
+.github/workflows/       PR cost gate, Terraform validation, baseline,
+                         policy governance, deterministic and acceptance workflows
+baselines/               Trusted dev, staging and prod baseline snapshots and schema
+docs/                    Cost policy, estimation, baseline, attribution,
+                         reconciliation, governance and validation documentation
+examples/pr-cost-gate/   Terraform workload used by the PR cost gate
+infracost-usage.yml      Explicit usage assumptions for the example workload
+policies/                Versioned cost, uncertainty, pricing and transition policies
+schemas/                 Infracost output and pricing metadata contracts
+scripts/                 Cost evaluation, normalization, reconciliation,
+                         attribution, baseline, pricing and governance engines
+tests/                   Unit tests, Terraform fixtures and Infracost fixtures
+terraform-lock-files/    Committed provider lock files for CI fixture scenarios
+```
+
+## Technology stack
+
+| Technology | Role |
+|---|---|
+| Terraform 1.15.8 | Infrastructure configuration, plans and plan JSON |
+| Infracost CLI 2.23.0 | Terraform cost estimation |
+| Python 3.12 | Policy evaluation, normalization, validation and governance |
+| GitHub Actions | Pull-request enforcement and repeatable CI validation |
+| JSON / JSON Schema | Policy, baseline, metadata, normalized report and evidence contracts |
+| YAML | Workflow and usage-assumption configuration |
+
+## Running and validating
+
+Cost Gate's authoritative validation is performed by GitHub Actions. The repository includes workflows for pull-request cost evaluation, Terraform fixture validation, baseline integrity, policy governance, deterministic evaluation and Phase 6G acceptance.
+
+For a local checkout:
+
+```powershell
+git clone https://github.com/DaunteW/cost-gate.git
+cd cost-gate
+git switch main
+git pull --ff-only origin main
+```
+
+To run the Python unit suite locally (optional):
+
+```powershell
+python -m pip install -r requirements-test.txt
+python -m unittest discover -s tests -p "test_*.py" -v
+```
+
+Terraform and Infracost integration validation are defined in GitHub Actions; no AWS deployment or Terraform apply is part of this project.
+
+The cost-evaluation job requires the repository secret `INFRACOST_CLI_AUTHENTICATION_TOKEN` while executing same-repository PR-head code. Restrict who can create or update branches in this repository and review changes to workflow and script files before execution. Fork PRs are rejected, but that does not make untrusted same-repository PR code safe. Do not place tokens in source files, workflow arguments, logs or committed configuration.
+
+## Security model and limitations
+
+**Security controls implemented**
+- Read-only GitHub Actions permissions for the PR cost evaluation.
+- Fork PR rejection in the cost-evaluation workflow.
+- Separate read-only cost-evaluation and narrowly scoped PR-comment permissions.
+- Same-repository PR code is inside the Infracost token trust boundary; repository write access and workflow/script changes require trusted review.
+- Separate base and proposed revision checkouts with checkout credentials not persisted.
+- Mock AWS credentials and disabled EC2 metadata access for plan generation.
+- No Terraform apply or infrastructure deployment.
+- Trusted baseline update and integrity workflows separated from PR evaluation.
+- Immutable commit pinning for critical GitHub Actions dependencies where implemented.
+- Fail-closed handling for invalid or incomplete cost inputs.
+
+**Known limitations**
+- Infracost output is an estimate, not actual AWS billing or consumption data.
+- Usage assumptions are only as representative as the quantities supplied and maintained.
+- The current fixtures exercise the configured AWS region and supported resource scenarios; this is not proof of complete pricing coverage for every AWS service.
+- The current Infracost output does not expose an authoritative AWS pricing-catalog update timestamp, so catalog freshness remains unverifiable.
+- Discounts, negotiated rates, utilization variance, unmodeled data transfer and costs outside the scanned Terraform inventory may cause actual charges to differ.
+- The project is a CI policy gate, not a billing ingestion, anomaly detection, deployment or runtime enforcement platform.
+
+Read the detailed [Cost Policy](docs/COST_POLICY.md) and [Estimation Model](docs/ESTIMATION_MODEL.md) for enforcement semantics and estimation boundaries.
+
+## Technical documentation
+
+- [Cost Policy and Enforcement Contract](docs/COST_POLICY.md)
+- [Estimation Model, Assumptions and Uncertainty](docs/ESTIMATION_MODEL.md)
+- [Baseline Management](docs/BASELINE_MANAGEMENT.md)
+- [Phase 4 Baseline Evidence](docs/PHASE_4_EVIDENCE.md)
+- [Cost Attribution](docs/COST_ATTRIBUTION.md)
+- [Policy Versioning and Governance](docs/POLICY_VERSIONING.md)
+- [Plan-to-Cost Reconciliation](docs/PLAN_COST_RECONCILIATION.md)
+- [Adversarial Validation](docs/ADVERSARIAL_VALIDATION.md)
+- [Advanced Validation](docs/ADVANCED_VALIDATION.md)
+- [Deterministic Execution](docs/DETERMINISTIC_EXECUTION.md)
+
+### Architecture Decision Records
+
+The design rationale is captured in [Architecture Decision Records](docs/adr/README.md), including the choices to use Infracost with a dedicated Python policy engine, fail closed on unknown costs, govern environment baselines and policy transitions, require deterministic evaluation, and reconcile Terraform plans independently from estimates.
+
+
+## Engineering documentation
+
+- [System Architecture](docs/ARCHITECTURE.md) — components, data flow, policy evaluation, baseline trust and CI boundaries.
+- [Threat Model](docs/THREAT_MODEL.md) — assets, trust boundaries, abuse cases, mitigations and residual risks.
+- [Operations Runbooks](docs/OPERATIONS.md) — procedures for DENY/ERROR results, pricing issues, policy transitions, baseline refreshes and CI recovery.
+- [Architecture Decision Records](docs/adr/README.md) — rationale, alternatives and trade-offs behind the major design decisions.
+- [Verification Evidence](evidence/README.md) — permanent index of demonstrated outcomes and their original GitHub Actions records.
+
+## Engineering principles
+
+1. Cost decisions must be reproducible and machine-verifiable.
+2. Unknown or incomplete costs must not silently pass.
+3. Cost policy and trusted baseline changes must be governed and auditable.
+4. Cost attribution is an enforcement requirement, not optional reporting metadata.
+5. Estimation assumptions and limitations must be explicit.
+6. Terraform plans must reconcile with the resources represented in cost estimates.
+7. CI permissions and execution boundaries must follow least privilege.
+8. Evidence must distinguish verified results from assumptions and retained artifacts.
+
+---
+
+**Project:** [DauntaeW/cost-gate](https://github.com/DauntaeW/cost-gate)  
+**Purpose:** Demonstrate practical FinOps engineering, Terraform governance, policy-as-code, CI security and deterministic infrastructure cost controls.
+
+## Verification evidence
+
+The repository maintains a [permanent evidence index](evidence/README.md) covering successful and denied pull-request demonstrations, baseline integrity, cost attribution, adversarial validation, deterministic execution and the 14-scenario Phase 6G acceptance run. The index links to the original GitHub Actions runs and records artifact identifiers and digests where verified. GitHub artifacts remain subject to their configured retention periods.
