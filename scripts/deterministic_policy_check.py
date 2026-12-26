@@ -43,6 +43,7 @@ def main() -> int:
     parser.add_argument("--environment", required=True)
     parser.add_argument("--output-dir", required=True)
     parser.add_argument("--repetitions", type=int, default=5)
+    parser.add_argument("--expected-status", choices=("PASS", "DENY", "ERROR"), default="PASS")
     args = parser.parse_args()
 
     if args.repetitions < 2 or args.repetitions > 20:
@@ -66,6 +67,10 @@ def main() -> int:
         ]
         payload = run_once(command, output)
         status = json.loads(payload)["status"]
+        if status != args.expected_status:
+            raise RuntimeError(
+                f"Expected decision {args.expected_status}, received {status}"
+            )
         if reference is None:
             reference = payload
             reference_status = status
