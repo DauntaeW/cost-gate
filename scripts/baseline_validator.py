@@ -325,7 +325,7 @@ def main() -> int:
         }
         exit_code = 2
 
-    serialized = json.dumps(result, indent=2, default=str) + "\n"
+    serialized = json.dumps(result, indent=2, sort_keys=True, default=str) + "\n"
 
     try:
         if args.output == "-":
@@ -346,7 +346,7 @@ def main() -> int:
         }
 
         print(
-            json.dumps(output_error, indent=2),
+            json.dumps(output_error, indent=2, sort_keys=True),
             file=sys.stderr,
         )
         return 2

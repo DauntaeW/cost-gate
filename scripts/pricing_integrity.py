@@ -135,7 +135,7 @@ def main() -> int:
     except (IntegrityError, OSError) as exc:
         result = {"status": "ERROR", "error": {"type": type(exc).__name__, "message": str(exc)}}
         code = 2
-    serialized = json.dumps(result, indent=2) + "\n"
+    serialized = json.dumps(result, indent=2, sort_keys=True) + "\n"
     try:
         if args.output == "-":
             print(serialized, end="")
@@ -144,7 +144,7 @@ def main() -> int:
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_text(serialized, encoding="utf-8")
     except OSError as exc:
-        print(json.dumps({"status": "ERROR", "error": {"type": "OutputError", "message": str(exc)}}), file=sys.stderr)
+        print(json.dumps({"status": "ERROR", "error": {"type": "OutputError", "message": str(exc)}}, sort_keys=True), file=sys.stderr)
         return 2
     return code
 
