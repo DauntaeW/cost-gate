@@ -34,6 +34,29 @@ def metadata(region="us-east-1",generated="2026-12-26T11:30:00Z"):
     return {"metadata_version":"1.0.0","estimate_generated_at":generated,"estimator":{"name":"infracost","version":"2.23.0"},"pricing_region":region,
     "pricing_catalog":{"timestamp":None,"freshness":"unverifiable","reason":"Authoritative pricing catalog timestamp is not exposed by Infracost JSON."},
     "source":{"terraform_plan_format_version":"1.2","terraform_version":"1.15.8"}}
+def validate_required_pricing_metadata(value):
+    if value is None:
+        raise IntegrityViolation("Required pricing metadata is absent; evaluation denied.")
+    return value
+
+def valid_scenario():
+    result=evaluate_cost_policy(cp(),report(),"dev",up())
+    validate(pricing_policy(),validate_required_pricing_metadata(metadata()),
+             {"estimator":{"name":"infracost","version":"2.23.0"}},"dev",NOW)
+    transition=governance_unchanged()
+    if transition.get("status") != "PASS":
+        raise RuntimeError("Unchanged approved policy did not pass governance")
+    return result
+
+def governance_unchanged():
+    current=cp()
+    with tempfile.TemporaryDirectory() as td:
+        d=Path(td); a=d/"base.json"; b=d/"candidate.json"; m=d/"approvals.json"; t=d/"trusted.json"
+        raw=canon(current); a.write_bytes(raw); b.write_bytes(raw)
+        m.write_bytes(canon({"approval_manifest_version":"1.0.0","approved_transitions":[]}))
+        t.write_bytes(canon({"policy_version":current["policy_version"],"policy_sha256":hashlib.sha256(raw).hexdigest()}))
+        return validate_transition(a,b,m,t,now=NOW)
+
 def governance(same=False):
     old=cp(); new=copy.deepcopy(old); new["environments"]["dev"]["monthly_budget_usd"]=90
     if not same: new["policy_version"]="1.1.0"
@@ -51,11 +74,11 @@ def case(name,expected,fn):
     return {"scenario":name,"expected":expected,"actual":actual,"result":"PASS" if actual==expected else "FAIL","detail":detail}
 def main():
     c=[]
-    c.append(case("valid estimate, fresh metadata, approved policy","PASS",lambda:evaluate_cost_policy(cp(),report(),"dev",up())))
+    c.append(case("valid estimate, fresh metadata, approved policy","PASS",lambda:valid_scenario()))
     c.append(case("uncertainty exceeds environment threshold","DENY",lambda:evaluate_cost_policy(cp(),report("20","6"),"dev",up())))
     c.append(case("unsupported pricing","DENY",lambda:reconcile(plan(),rec_report(False))))
     c.append(case("stale pricing metadata","DENY",lambda:validate(pp(),metadata(generated=(NOW-timedelta(hours=25)).isoformat().replace("+00:00","Z")),{"estimator":{"name":"infracost","version":"2.23.0"}},"dev",NOW)))
-    c.append(case("missing required pricing metadata","DENY",lambda:(_ for _ in ()).throw(IntegrityViolation("Required pricing metadata is absent; evaluation denied."))))
+    c.append(case("missing required pricing metadata","DENY",lambda:validate_required_pricing_metadata(None)))
     c.append(case("incorrect pricing region","DENY",lambda:validate(pp(),metadata("us-west-2"),{"estimator":{"name":"infracost","version":"2.23.0"}},"dev",NOW)))
     c.append(case("unapproved policy modification","DENY",lambda:governance(False)))
     c.append(case("same policy version with changed content","DENY",lambda:governance(True)))
